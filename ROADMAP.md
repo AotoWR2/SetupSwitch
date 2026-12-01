@@ -1,6 +1,6 @@
 # SetupSwitch v0.1 roadmap
 
-Status: Phase 1 implementation and local verification completed; clean-checkout CI verification remains pending. Phases 2–6 are not started.
+Status: Phases 1–3 implemented with local verification. Clean-checkout CI and Phase 2 real-power/manual checks remain pending. Phases 4–6 are not started.
 
 [SPEC.md](SPEC.md) is the behavioral contract; [AGENTS.md](AGENTS.md) governs implementation. Acceptance IDs below refer to SPEC. Work one phase at a time, review the result and retain a meaningful history. No deadline or effort estimate is implied.
 
@@ -23,36 +23,40 @@ Recorded evidence: [docs/phase-1.md](docs/phase-1.md). SDK 10.0.404; restore suc
 
 ## Phase 2 — Windows operation adapters
 
-Status: Not started. Dependency: Phase 1.
+Status: Implemented with deterministic and disposable-helper verification; real-power/manual exit checks pending. Dependency: Phase 1.
 
-- [ ] Enumerate/read/set existing power-plan GUIDs with accurate errors; do not create or edit plans.
-- [ ] Enumerate eligible current-user/session processes with full executable paths and PID/creation-time identity; expose unreadable identities as failures.
-- [ ] Read/write allowed priorities through safely owned handles; exclude Realtime, self and ineligible targets.
-- [ ] Launch direct executable targets with literal arguments and duplicate checks; support manual executable selection data.
-- [ ] Implement graceful main-window close requests and bounded asynchronous observation; distinguish request acceptance from exit.
-- [ ] Implement best-effort running/installed desktop application discovery and unsupported-entry reporting.
-- [ ] Add adapter tests with disposable helper apps; isolate opt-in power tests from ordinary test commands.
+- [x] Enumerate/read/set existing power-plan GUIDs with accurate errors; do not create or edit plans.
+- [x] Enumerate eligible current-user/session processes with full executable paths and PID/creation-time identity; expose unreadable identities as failures.
+- [x] Read/write allowed priorities through safely owned handles; exclude Realtime, self and ineligible targets.
+- [x] Launch direct executable targets with literal arguments and duplicate checks; support manual executable selection data.
+- [x] Implement graceful main-window close requests and bounded asynchronous observation; distinguish request acceptance from exit.
+- [x] Implement best-effort running/installed desktop application discovery and unsupported-entry reporting.
+- [x] Add adapter tests with disposable helper apps; isolate opt-in power tests from ordinary test commands.
 
 Exit gate: test helpers prove exact-path matching, same-basename isolation, safe arguments, denied-access results and no force termination. Explicitly opted-in power checks restore the original plan in cleanup. Adapter portions of AC-04 through AC-06 and AC-09 through AC-11 pass. An unavailable manual check is documented as pending, not passed.
 
 Evidence to record: helper-app results, supported/unsupported discovery cases, close refusal/no-window results and power-test cleanup evidence.
 
+Recorded evidence: [docs/phase-2.md](docs/phase-2.md). Restore/build succeeded with zero warnings/errors; 68 default deterministic tests and 10 explicitly opted-in native tests passed. No helper processes remained. Native power reads passed; real power switching was not run and its cleanup evidence remains pending. Real save-dialog/third-party checks and clean-checkout CI remain pending; this is not a claim that the full phase exit gate or cross-phase acceptance matrix passed.
+
 ## Phase 3 — Profile coordinator and restoration
 
-Status: Not started. Dependency: Phases 1–2. Complete before investing heavily in visual polish.
+Status: Implemented; deterministic exit gate passed on 2026-12-01. Dependency: Phases 1–2 implementations; their outstanding CI/manual gates remain documented above.
 
-- [ ] Implement serialized activation/reapplication/deactivation/exit with immutable profile snapshots and explicit busy results.
-- [ ] Capture and preserve session power baseline; implement Leave unchanged and restoration-pending state.
-- [ ] Track original priorities by process identity, restore before incoming rules and retain unresolved baselines without overwriting them.
-- [ ] Implement one cancellable 2-second monitor, generation invalidation, bounded retry/backoff and no inactive scanning.
-- [ ] Apply one-time close/launch actions only on explicit activation and enforce both closing controls.
-- [ ] Aggregate successes, skips and failures without unsafe rollback; expose active-partial and inactive-pending results.
-- [ ] Add bounded exit cleanup and clearly document lack of crash recovery.
-- [ ] Add deterministic transition/failure/race tests with fake adapters and clock.
+- [x] Implement serialized activation/reapplication/deactivation/exit with immutable profile snapshots and explicit busy results.
+- [x] Capture and preserve session power baseline; implement Leave unchanged and restoration-pending state.
+- [x] Track original priorities by process identity, restore before incoming rules and retain unresolved baselines without overwriting them.
+- [x] Implement one cancellable 2-second monitor, generation invalidation, bounded retry/backoff and no inactive scanning.
+- [x] Apply one-time close/launch actions only on explicit activation and enforce both closing controls.
+- [x] Aggregate successes, skips and failures without unsafe rollback; expose active-partial and inactive-pending results.
+- [x] Add bounded exit cleanup and clearly document lack of crash recovery.
+- [x] Add deterministic transition/failure/race tests with fake adapters and clock.
 
 Exit gate: AC-02 through AC-12, coordinator portions of AC-13 and AC-19 pass in deterministic tests. Prove P0 → P1 → P2 → Deactivate restores P0; prove failed restoration followed by another profile retains the original priority; prove PID reuse and stale monitor callbacks cause no wrong-process writes. The engine is testable without WPF or real machine mutations.
 
 Evidence to record: ordered-operation assertions, failure matrix results, cancellation/PID race results and pending-restoration UI data contract.
+
+Recorded evidence: [docs/phase-3.md](docs/phase-3.md). Restore succeeded; build passed with zero warnings/errors; all 102 default deterministic tests passed (34 new coordinator tests). Virtual-time tests prove ordering, retained baselines, overlap rejection, stale-scan rejection, draining in-flight writes, bounded exit, retry limits and no launch/close replay. The pending-restoration snapshot contract is documented. UI/native/manual acceptance remains pending; no host settings were changed for this phase.
 
 ## Phase 4 — Dark desktop interface
 

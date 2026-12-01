@@ -2,7 +2,7 @@ namespace SetupSwitch.Core;
 
 public sealed record PowerPlanReadResult(Guid? PlanId, OperationResult Result);
 
-// No native implementation until Phase 2. Capture failure must carry no baseline.
+// Capture failure must carry no baseline. The coordinator owns baseline retention.
 public interface IPowerPlans
 {
     Task<PowerPlanReadResult> ReadActiveAsync(CancellationToken cancellationToken);
