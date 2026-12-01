@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SetupSwitch.Core/SetupSwitch.Core.csproj" />
+    <ProjectReference Include="../SetupSwitch.Windows/SetupSwitch.Windows.csproj" />
+  </ItemGroup>
+</Project>

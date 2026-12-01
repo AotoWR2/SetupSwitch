@@ -1,0 +1,5 @@
+<RunSettings>
+  <RunConfiguration>
+    <TestCaseFilter>Category!=WindowsIntegration&amp;Category!=OSChanging</TestCaseFilter>
+  </RunConfiguration>
+</RunSettings>

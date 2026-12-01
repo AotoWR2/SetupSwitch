@@ -1,23 +1,25 @@
 # SetupSwitch v0.1 roadmap
 
-Status: planning documents prepared; every implementation phase is not started. No application code, solution or tests have been created by this documentation task.
+Status: Phase 1 implementation and local verification completed; clean-checkout CI verification remains pending. Phases 2–6 are not started.
 
 [SPEC.md](SPEC.md) is the behavioral contract; [AGENTS.md](AGENTS.md) governs implementation. Acceptance IDs below refer to SPEC. Work one phase at a time, review the result and retain a meaningful history. No deadline or effort estimate is implied.
 
 ## Phase 1 — Foundation and configuration
 
-Status: Not started. Dependency: explicit request to begin implementation.
+Status: Implemented and locally verified; clean-checkout CI gate pending. Implementation requested by the maintainer on 2026-12-01.
 
-- [ ] Create Git-ready repository layout, solution, three production projects and one xUnit test project with the dependency directions in AGENTS.
-- [ ] Select and pin supported .NET SDK/package versions; configure nullable analysis and a minimal Windows CI build/test workflow.
-- [ ] Define profiles, rules, settings, process identities and typed operation results. Keep runtime restoration state separate.
-- [ ] Implement shared structural validation and bounded schema-v1 JSON persistence, atomic replacement and corruption/backup handling.
-- [ ] Add profile CRUD/duplication semantics at the service level and basic test fakes for platform boundaries.
-- [ ] Add README setup instructions, MIT license and appropriate ignore rules.
+- [x] Create Git-ready repository layout, solution, three production projects and one xUnit test project with the dependency directions in AGENTS.
+- [x] Select and pin supported .NET SDK/package versions; configure nullable analysis and a minimal Windows CI build/test workflow.
+- [x] Define profiles, rules, settings, process identities and typed operation results. Keep runtime restoration state separate.
+- [x] Implement shared structural validation and bounded schema-v1 JSON persistence, atomic replacement and corruption/backup handling.
+- [x] Add profile CRUD/duplication semantics at the service level and basic test fakes for platform boundaries.
+- [x] Add README setup instructions, MIT license and appropriate ignore rules.
 
 Exit gate: clean Windows checkout restores/builds/tests; Core has no UI/Windows dependency; configuration round-trips; duplicate profiles have new IDs; invalid or interrupted writes cannot destroy the prior valid configuration. No real system mutation is needed. Cover the service-level parts of AC-01 and AC-18.
 
 Evidence to record: SDK choice, build/test output, configuration failure test results and reviewed dependency graph.
+
+Recorded evidence: [docs/phase-1.md](docs/phase-1.md). SDK 10.0.404; restore succeeded; build passed with zero warnings/errors; all 38 deterministic tests passed. Clean-checkout CI and desktop manual verification remain pending. Cross-phase acceptance rows remain pending until their UI/native portions are verified.
 
 ## Phase 2 — Windows operation adapters
 

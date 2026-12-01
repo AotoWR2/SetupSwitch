@@ -1,6 +1,6 @@
 # SetupSwitch v0.1 specification
 
-Status: requirements ready; implementation not started.
+Status: Phase 1 foundation implemented with local build/test evidence; later phases are not implemented. See ROADMAP.md for verification gates.
 
 SetupSwitch is a lightweight, offline Windows desktop utility for switching between user-defined PC profiles. A profile can select an existing power plan, launch or gracefully close selected applications, and apply process priorities to existing and newly launched processes.
 
