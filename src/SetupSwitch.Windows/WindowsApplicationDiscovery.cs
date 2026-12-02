@@ -7,7 +7,7 @@ using SetupSwitch.Core;
 
 namespace SetupSwitch.Windows;
 
-public sealed class WindowsApplicationDiscovery(IProcesses processes)
+public sealed class WindowsApplicationDiscovery(IProcesses processes) : IApplicationDiscovery
 {
     public async Task<ApplicationDiscoveryResult> RunningAsync(CancellationToken cancellationToken)
     {
@@ -115,6 +115,8 @@ public sealed class WindowsApplicationDiscovery(IProcesses processes)
     {
         var normalized = ConfigurationValidator.NormalizeLocalPath(path, true);
         if (normalized is null) return Unsupported(name, "No supported local executable target. Packaged, shell and indirect targets are not inferred.");
+        if (WindowsTargetPolicy.IsSystemPath(normalized))
+            return Unsupported(name, "Windows-directory executables are excluded from application management.");
         var rule = new ApplicationRule(normalized, ActivationAction.None, arguments, directory);
         if (!ConfigurationValidator.Validate(Configuration.Empty with { Profiles = [Profile.Create("Candidate") with { Rules = [rule] }] }).IsValid)
             return Unsupported(name, "Application data exceeds validation bounds or has an invalid working directory.");

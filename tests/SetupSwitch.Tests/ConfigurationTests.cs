@@ -82,6 +82,8 @@ public sealed class ConfigurationTests
     [InlineData("\"startupEnabled\": false", "\"startupEnabled\": false, \"extra\": 1")]
     [InlineData("\"action\": \"Launch\"", "\"action\": \"Restart\"")]
     [InlineData("\"priority\": \"AboveNormal\"", "\"priority\": \"Realtime\"")]
+    [InlineData("\"priority\": \"AboveNormal\"", "\"priority\": \"High\"")]
+    [InlineData("\"priority\": \"AboveNormal\"", "\"priority\": 4")]
     [InlineData("\"action\": \"Launch\"", "\"action\": 1")]
     [InlineData("\"allowsClosing\": false,", "")]
     [InlineData("\"name\": \"Work\"", "\"name\": null")]

@@ -46,7 +46,7 @@ Use MVVM with thin view code. A modest MVVM helper package is acceptable if just
 
 1. Never force-close or kill an application, terminate process trees, dismiss save dialogs or simulate user confirmation. Graceful close refusal is a supported result.
 2. Respect both closing toggles and exact executable targeting. Profile exit alone never closes launched applications. Repeated scanning never replays launch/close actions.
-3. Never set Realtime priority. Run without elevation, privileged tasks, services or access bypasses. Skip inaccessible/ambiguous targets.
+3. Never set High or Realtime priority. AboveNormal is the maximum; skip priority mutation when the original priority is unsupported. Run without elevation, privileged tasks, services or access bypasses. Skip inaccessible/ambiguous targets.
 4. Track process identity by PID plus creation time, verified on the handle used for the operation. Never restore by PID alone or broad process name.
 5. Read the original priority before changing it. Preserve it until restoration succeeds or the identity exits. Never replace an unresolved baseline with a value SetupSwitch applied.
 6. Preserve the power baseline from before first activation across switches/reactivations. No baseline read means no power mutation. Never fabricate a replacement for a deleted plan.

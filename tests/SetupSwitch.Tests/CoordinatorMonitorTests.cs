@@ -15,7 +15,7 @@ public sealed class CoordinatorMonitorTests
         var id = rig.Processes.Add();
         rig.Clock.Advance(TimeSpan.FromSeconds(2));
         await CoordinatorRig.UntilAsync(() => rig.Processes.Writes.Count == 1 && rig.Clock.Pending == 1);
-        Assert.Equal(ProcessPriority.High, rig.Processes.Priorities[id]);
+        Assert.Equal(ProcessPriority.AboveNormal, rig.Processes.Priorities[id]);
         rig.Processes.Priorities[id] = ProcessPriority.Normal; // A manual change is not fought.
         rig.Clock.Advance(TimeSpan.FromSeconds(2));
         await CoordinatorRig.UntilAsync(() => rig.Processes.Scans == 3 && rig.Clock.Pending == 1);
@@ -35,7 +35,7 @@ public sealed class CoordinatorMonitorTests
         var profile = CoordinatorRig.Profile();
         await coordinator.ActivateAsync(profile);
         var edited = profile with { Rules = [profile.Rules[0] with { Priority = ProcessPriority.Idle }] };
-        Assert.Equal(ProcessPriority.High, coordinator.Snapshot.ActiveProfile!.Rules[0].Priority);
+        Assert.Equal(ProcessPriority.AboveNormal, coordinator.Snapshot.ActiveProfile!.Rules[0].Priority);
         await coordinator.ActivateAsync(edited);
         Assert.Equal(ProcessPriority.Idle, rig.Processes.Priorities[id]);
         await coordinator.DeactivateAsync();
@@ -56,12 +56,12 @@ public sealed class CoordinatorMonitorTests
             rig.Clock.Advance(TimeSpan.FromSeconds(30));
             await CoordinatorRig.UntilAsync(() => rig.Processes.Scans > before && rig.Clock.Pending == 1);
         }
-        Assert.Equal(5, rig.Calls.Count(c => c == "priority:High"));
+        Assert.Equal(5, rig.Calls.Count(c => c == "priority:AboveNormal"));
         Assert.InRange(coordinator.Snapshot.Results.Count(r => r.Reason == "Unavailable"), 1, 2);
         Assert.Equal(0, coordinator.Snapshot.PriorityRestorations);
         rig.Processes.Denied.Clear();
         await coordinator.ActivateAsync(CoordinatorRig.Profile());
-        Assert.Equal(ProcessPriority.High, rig.Processes.Priorities[id]);
+        Assert.Equal(ProcessPriority.AboveNormal, rig.Processes.Priorities[id]);
     }
 
     [Fact]
@@ -110,13 +110,13 @@ public sealed class CoordinatorMonitorTests
         await CoordinatorRig.UntilAsync(() => rig.Clock.Pending > 0);
         rig.Clock.Advance(TimeSpan.FromSeconds(5));
         await activation;
-        Assert.Equal(ProcessPriority.High, rig.Processes.Priorities[old]);
+        Assert.Equal(ProcessPriority.AboveNormal, rig.Processes.Priorities[old]);
         Assert.Equal(CoordinatorStatus.ActiveWithWarnings, coordinator.Snapshot.Status);
         Assert.Contains(coordinator.Snapshot.Results, r => r.Reason.Contains("still running"));
         rig.Processes.Priorities.TryRemove(old, out _);
         var reopened = rig.Processes.Add(creation: 200);
         rig.Clock.Advance(TimeSpan.FromSeconds(2));
-        await CoordinatorRig.UntilAsync(() => rig.Processes.Priorities[reopened] == ProcessPriority.High && rig.Clock.Pending == 1);
+        await CoordinatorRig.UntilAsync(() => rig.Processes.Priorities[reopened] == ProcessPriority.AboveNormal && rig.Clock.Pending == 1);
         Assert.Equal(1, rig.Calls.Count(c => c == "close"));
         Assert.Equal(1, rig.Calls.Count(c => c == "launch"));
     }
@@ -150,7 +150,7 @@ public sealed class CoordinatorMonitorTests
             var before = rig.Processes.Scans;
             rig.Clock.Advance(TimeSpan.FromSeconds(2));
             await CoordinatorRig.UntilAsync(() => rig.Processes.Scans > before && rig.Clock.Pending == 1);
-            Assert.Equal(expectedAttempts, rig.Calls.Count(c => c == "priority:High"));
+            Assert.Equal(expectedAttempts, rig.Calls.Count(c => c == "priority:AboveNormal"));
         }
     }
 }

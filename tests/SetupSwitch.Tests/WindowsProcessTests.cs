@@ -8,11 +8,27 @@ namespace SetupSwitch.Tests;
 public sealed class WindowsProcessTests
 {
     [Fact]
+    public async Task RemovedHighValueAndUnsupportedOriginalCannotCausePriorityWrites()
+    {
+        var access = new FakeProcessAccess();
+        var handle = access.Add();
+        var processes = new WindowsProcesses(access);
+        Assert.False((await processes.SetPriorityAsync(handle.Target, (ProcessPriority)4, default)).MayHaveChanged);
+        Assert.Equal(0, access.OpenCount);
+        // Native reads report ERROR_NOT_SUPPORTED for High and Realtime baselines.
+        handle.ReadFailure = new Win32Exception(50);
+        var result = await processes.SetPriorityAsync(handle.Target, ProcessPriority.AboveNormal, default);
+        Assert.False(result.MayHaveChanged);
+        Assert.Null(result.PreviousPriority);
+        Assert.DoesNotContain("write", handle.Calls);
+    }
+
+    [Fact]
     public async Task PriorityReadsBaselineAndWritesThroughOneVerifiedHandle()
     {
         var access = new FakeProcessAccess();
         var handle = access.Add();
-        var result = await new WindowsProcesses(access).SetPriorityAsync(handle.Target, ProcessPriority.High, default);
+        var result = await new WindowsProcesses(access).SetPriorityAsync(handle.Target, ProcessPriority.AboveNormal, default);
         Assert.Equal(ProcessPriority.BelowNormal, result.PreviousPriority);
         Assert.True(result.MayHaveChanged);
         Assert.Equal(OperationOutcome.Succeeded, result.Result.Outcome);
@@ -27,6 +43,7 @@ public sealed class WindowsProcessTests
     [InlineData("user")]
     [InlineData("session")]
     [InlineData("critical")]
+    [InlineData("system")]
     [InlineData("self")]
     [InlineData("exited")]
     [InlineData("unreadable")]
@@ -43,13 +60,14 @@ public sealed class WindowsProcessTests
             "user" => handle.Details with { UserSid = "other" },
             "session" => handle.Details with { SessionId = 2 },
             "critical" => handle.Details with { IsCritical = true },
+            "system" => handle.Details with { IsSystemProcess = true },
             "self" => handle.Details with { Identity = new(100, 123456) },
             _ => handle.Details
         };
         handle.HasExited = change == "exited";
         if (change == "unreadable") handle.DetailFailure = new Win32Exception(5);
         var processes = new WindowsProcesses(access);
-        var write = await processes.SetPriorityAsync(target, ProcessPriority.High, default);
+        var write = await processes.SetPriorityAsync(target, ProcessPriority.AboveNormal, default);
         var close = await processes.RequestCloseAsync(target, () => true, default);
         Assert.False(write.MayHaveChanged);
         Assert.Null(write.PreviousPriority);
@@ -66,13 +84,13 @@ public sealed class WindowsProcessTests
         var handle = access.Add();
         var processes = new WindowsProcesses(access);
         handle.ReadFailure = new Win32Exception(5);
-        var denied = await processes.SetPriorityAsync(handle.Target, ProcessPriority.High, default);
+        var denied = await processes.SetPriorityAsync(handle.Target, ProcessPriority.AboveNormal, default);
         Assert.Null(denied.PreviousPriority);
         Assert.False(denied.MayHaveChanged);
         Assert.DoesNotContain("write", handle.Calls);
         handle.ReadFailure = null;
         handle.WriteFailure = new Win32Exception(5);
-        var uncertain = await processes.SetPriorityAsync(handle.Target, ProcessPriority.High, default);
+        var uncertain = await processes.SetPriorityAsync(handle.Target, ProcessPriority.AboveNormal, default);
         Assert.Equal(ProcessPriority.BelowNormal, uncertain.PreviousPriority);
         Assert.True(uncertain.MayHaveChanged);
         Assert.Equal(OperationOutcome.Warning, uncertain.Result.Outcome);
@@ -141,7 +159,7 @@ public sealed class WindowsProcessTests
         var handle = access.Add();
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new WindowsProcesses(access).SetPriorityAsync(handle.Target, ProcessPriority.High, cancellation.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new WindowsProcesses(access).SetPriorityAsync(handle.Target, ProcessPriority.AboveNormal, cancellation.Token));
         Assert.Equal(0, access.OpenCount);
     }
 }

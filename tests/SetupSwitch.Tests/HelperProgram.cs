@@ -12,6 +12,13 @@ internal static class HelperProgram
         if (args.Length < 3 || args[0] != "--setupswitch-test-helper") return;
         var root = args[1];
         var mode = args[2];
+        if (mode == "instance-probe" && args.Length == 5)
+        {
+            using var instance = new SetupSwitch.Windows.SingleInstance(args[3]);
+            instance.NotifyExisting(startupLaunch: args[4] == "startup");
+            File.WriteAllText(Path.Combine(root, "instance-result"), instance.IsPrimary ? "primary" : "secondary");
+            return;
+        }
         var started = Environment.TickCount64;
         void Ready()
         {

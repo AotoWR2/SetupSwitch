@@ -61,7 +61,7 @@ public sealed class CoordinatorConcurrencyTests
         var release = Signal();
         rig.Processes.BeforeWrite = async (_, priority, _) =>
         {
-            if (priority == ProcessPriority.High) { entered.TrySetResult(); await release.Task; }
+            if (priority == ProcessPriority.AboveNormal) { entered.TrySetResult(); await release.Task; }
         };
         rig.Clock.Advance(TimeSpan.FromSeconds(2));
         await entered.Task;
@@ -69,7 +69,7 @@ public sealed class CoordinatorConcurrencyTests
         Assert.False(deactivate.IsCompleted);
         release.TrySetResult();
         await deactivate;
-        Assert.Equal([ProcessPriority.High, ProcessPriority.BelowNormal], rig.Processes.Writes.Select(w => w.Priority));
+        Assert.Equal([ProcessPriority.AboveNormal, ProcessPriority.BelowNormal], rig.Processes.Writes.Select(w => w.Priority));
         Assert.Equal(ProcessPriority.BelowNormal, rig.Processes.Priorities[id]);
         Assert.Equal(0, coordinator.Snapshot.PriorityRestorations);
     }
@@ -136,7 +136,7 @@ public sealed class CoordinatorConcurrencyTests
         release.TrySetResult();
         await activation;
         Assert.Single(rig.Processes.Writes);
-        Assert.Equal(ProcessPriority.High, rig.Processes.Priorities[id]);
+        Assert.Equal(ProcessPriority.AboveNormal, rig.Processes.Priorities[id]);
         Assert.Equal(TransitionOutcome.Closed, (await coordinator.DeactivateAsync()).Outcome);
         Assert.True(coordinator.Snapshot.CleanupIncomplete);
     }

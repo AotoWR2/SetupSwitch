@@ -1,6 +1,6 @@
 # SetupSwitch v0.1 roadmap
 
-Status: Phases 1–3 implemented with local verification. Clean-checkout CI and Phase 2 real-power/manual checks remain pending. Phases 4–6 are not started.
+Status: Phases 1–3 implemented with local verification. Clean-checkout CI and Phase 2 real-power/manual checks remain pending. Phase 4 is implemented with local tests and a partial desktop smoke check; its full manual gate remains pending. Phase 5 implementation is in place with local verification; its native/manual gates remain pending. Phase 6 import/export desktop flow is implemented with focused tests; manual desktop checks and release verification remain pending.
 
 [SPEC.md](SPEC.md) is the behavioral contract; [AGENTS.md](AGENTS.md) governs implementation. Acceptance IDs below refer to SPEC. Work one phase at a time, review the result and retain a meaningful history. No deadline or effort estimate is implied.
 
@@ -60,42 +60,54 @@ Recorded evidence: [docs/phase-3.md](docs/phase-3.md). Restore succeeded; build 
 
 ## Phase 4 — Dark desktop interface
 
-Status: Not started. Dependency: Phase 3.
+Status: Implemented with local verification; full manual exit gate pending. Dependency: Phase 3.
 
-- [ ] Build Overview, Profiles, Activity and Settings using WPF/MVVM and a consistent dark theme.
-- [ ] Add profile CRUD, built-in icon/accent selection, all three application selection paths, argument editor, power selector and priority selector.
-- [ ] Provide Activate/Deactivate, busy/partial/pending feedback and per-operation details.
-- [ ] Expose the per-profile closing permission and initial global closing veto clearly; show active-edit “next activation” behavior.
-- [ ] Add bounded activity display and actionable configuration/availability errors.
+- [x] Build Overview, Profiles, Activity and Settings using WPF/MVVM and a consistent dark theme.
+- [x] Add profile CRUD, built-in icon/accent selection, all three application selection paths, argument editor, power selector and priority selector.
+- [x] Provide Activate/Deactivate, busy/partial/pending feedback and per-operation details.
+- [x] Expose the per-profile closing permission and initial global closing veto clearly; show active-edit “next activation” behavior.
+- [x] Add bounded activity display and actionable configuration/availability errors.
 - [ ] Keep slow operations off the UI thread; verify keyboard navigation, focus and readable contrast.
 
-Exit gate: AC-01 and relevant AC-12/AC-18/AC-20 UI behavior pass manually. A user can create a profile, inspect the actions it will perform, activate it, understand a partial failure and deactivate without needing a log file. Validation agrees with storage and never exposes Realtime.
+Exit gate: AC-01 and relevant AC-12/AC-18/AC-20 UI behavior pass manually. A user can create a profile, inspect the actions it will perform, activate it, understand a partial failure and deactivate without needing a log file. Validation agrees with storage and never exposes High or Realtime.
 
 Evidence to record: screenshots, manual editor/validation checklist and UI responsiveness observations.
 
+Recorded evidence: [docs/phase-4.md](docs/phase-4.md). Build passed with zero warnings/errors; 121 deterministic tests passed after picker isolation/cancellation and unsaved-edit regressions. The prior 10 opted-in disposable-helper tests passed; adapters were unchanged in this follow-up. Read-only desktop checks covered page navigation, draft layout, installed/running discovery, file-picker cancellation, picker search focus, reverse-tab containment and Escape/return focus. Full CRUD/activation/recovery desktop checks, complete keyboard traversal and performance measurements remain pending. Maintainer decision removes High across configuration and native writes; AboveNormal is the maximum.
+
 ## Phase 5 — Tray, global shortcuts and Windows startup
 
-Status: Not started. Dependency: Phase 4.
+Status: Implementation in place with local verification on 2026-12-02; native/manual exit gates remain pending, including real logout/shutdown. Phase 4's outstanding manual checks remain recorded separately.
 
-- [ ] Add tray Open/profile/Deactivate/Exit commands and close-to-tray window behavior.
-- [ ] Enforce one instance per user/session and focus an existing instance on interactive relaunch.
-- [ ] Add optional per-profile global hotkeys with conflict detection, no-repeat handling and safe replacement/unregistration.
-- [ ] Add opt-in per-user startup registration, a designated default and minimized startup activation exactly once.
-- [ ] Handle missing default profiles and broken startup registration paths visibly.
+- [x] Add tray Open/profile/Deactivate/Exit commands and close-to-tray window behavior.
+- [x] Enforce one instance per user/session and focus an existing instance on interactive relaunch.
+- [x] Add optional per-profile global hotkeys with conflict detection, no-repeat handling and safe replacement/unregistration.
+- [x] Add opt-in per-user startup registration, a designated default and minimized startup activation exactly once.
+- [x] Handle missing default profiles and broken startup registration paths visibly.
 - [ ] Test explicit exit cleanup and best-effort logout/shutdown; document the limits of forced termination.
 
 Exit gate: AC-02 and AC-13 through AC-15/AC-19 pass in integration/manual checks. Closing a window leaves one instance and monitor; Exit releases registrations. Hotkey conflict cannot break unrelated bindings. Duplicate startup invocation cannot reactivate a running session. Disabling startup removes only the application's own registration.
 
 Evidence to record: real login test, duplicate-instance scenarios, externally occupied hotkey test and cleanup results. Do not infer login behavior solely from a unit test.
 
+Recorded evidence: [docs/phase-5.md](docs/phase-5.md). Restore/build succeeded with zero warnings/errors; 122 deterministic and 11 opted-in integration tests passed. Desktop checks verified hiding without exit, interactive relaunch reopening the same process, duplicate startup remaining hidden, and explicit Exit ending the inactive preview. Real tray menu activation, active-session exit, login, hotkey conflicts and shutdown remain pending; this is not completion of Phase 5.
+
+Hotkey follow-up: build/restore succeeded; 134 deterministic tests passed. Added separately opted-in native hotkey fixture, compiled but not run. Real conflict, held-key delivery and hidden-window activation remain pending. No desktop hotkey registrations were changed during these checks.
+
+Startup follow-up: build passed; 29 focused startup/desktop-view-model tests passed. No real registry writes or login tests were performed. Details and remaining manual checks are in [Phase 5 evidence](docs/phase-5.md).
+
+Session-ending follow-up: handler implemented; build passed and 12 focused shutdown/concurrency tests passed. Cleanup is shared with explicit Exit and does not depend on the dispatcher surviving. Real logout/shutdown is unverified, so the final checkbox and phase exit gate remain pending.
+
+Separate-process follow-up: build passed; both focused single-instance integration tests passed, including startup silence and interactive notification across a real process boundary. Reused the existing helper executable without copying files. Native/manual gates remain pending.
+
 ## Phase 6 — Import/export, verification and release preparation
 
-Status: Not started. Dependency: Phase 5; import/export remains required for v0.1.
+Status: Started on 2026-12-02 with the import/export core. Dependency: Phase 5 implementation; outstanding native/manual gates remain required for release.
 
-- [ ] Implement bounded schema-v1 export and strict import validation using the shared validator.
-- [ ] Add a review/confirm import flow showing close actions, arguments, High priorities and unavailable local targets.
-- [ ] Import as new copies, remap IDs, resolve name collisions and clear hotkeys without changing startup/global settings or applying profiles.
-- [ ] Complete malicious/malformed/oversized/duplicate-field tests and export/import semantic round-trip tests.
+- [x] Implement bounded schema-v1 export and strict import validation using the shared validator.
+- [x] Add a review/confirm import flow showing close actions, arguments, requested priorities and unavailable local targets.
+- [x] Import as new copies, remap IDs, resolve name collisions and clear hotkeys without changing startup/global settings or applying profiles.
+- [x] Complete malicious/malformed/oversized/duplicate-field tests and export/import semantic round-trip tests.
 - [ ] Run the full acceptance matrix, default Windows CI build/tests and opted-in integration/manual checks.
 - [ ] Measure idle CPU/memory and log growth on a documented reference machine; fix avoidable polling, retention or handle leaks.
 - [ ] Prepare a self-contained Windows 11 x64 release artifact, README usage/troubleshooting, screenshots and known limitations.
@@ -104,6 +116,16 @@ Status: Not started. Dependency: Phase 5; import/export remains required for v0.
 Exit gate: all AC-01 through AC-20 are accounted for with passing evidence or a documented maintainer-approved scope adjustment. No silent omissions. Missing tests or unresolved safety failures block the release gate. Release notes distinguish measured resource usage from targets and clearly state graceful-close, access-denial and crash-restoration limitations.
 
 Evidence to record: acceptance checklist, CI run, import adversarial cases, performance method/results, artifact identity and clean-machine smoke test.
+
+Core implementation: ProfileTransfer exports only schema version and ordered profiles. Import uses the same strict JSON options, duplicate-field rejection and shared structural validator as configuration storage. Stream reads stop at 1 MiB plus one overflow byte. Preparing a preview creates a separate immutable candidate with fresh IDs, bounded collision-resolved names and cleared hotkeys, retaining requested shortcuts for review and preserving local settings and existing profiles. The combined candidate must fit the storage contract. These methods have no platform or persistence dependencies and do not apply profiles. Desktop availability warnings, review/confirmation, atomic persistence wiring and file dialogs remain pending; the corresponding flow checkboxes are deliberately unchecked.
+
+Core verification: solution build passed with zero warnings/errors; 47 focused ProfileTransferTests/ConfigurationTests passed, including 15 new import/export cases. Checks cover semantic round-trip, excluded settings, copy transformations, retained originals, collision/name bounds, duplicate fields/IDs/rules, unsupported schema/enums, oversized stream reads, cancellation and icon warnings. No full-suite rerun, native mutation or new dependency was needed for this slice. UI cancellation, confirmation/write failure and end-to-end zero-side-effect checks remain pending until desktop integration.
+
+Desktop integration follow-up (2026-12-02): Settings now offers Import profiles and Export saved profiles. Import reads and checks availability off the UI thread, then shows a scrollable review with names, closing permission, arguments, priorities, power plans and shortcut clearing before explicit confirmation. Confirmed copies use the existing atomic configuration store; cancellation and failed saves retain existing data. The editor draft, local settings, existing registrations and active snapshot are preserved. Export warns about private paths/arguments, excludes unsaved edits and uses a temporary file before replacement; selecting the configuration or its backup is rejected. Build passed with zero warnings/errors and all 20 focused import/export tests passed, including five new desktop-view-model cases. These tests use fake dialogs/platform boundaries and test-owned files; live dialog layout, keyboard navigation and manual file-picker checks remain pending. No new dependency or host setting mutation was introduced.
+
+Import boundary follow-up (2026-12-02): build passed with zero warnings/errors and 57 focused import/export/shared-validation tests passed. Added exact byte-limit/whitespace, combined-library size overflow, null graph and runtime/type-field rejection checks. Together with the existing schema, bounds, duplicate-property/rule, round-trip and desktop no-side-effect checks, this completes the automated import/export task. Live desktop acceptance remains pending.
+
+Local candidate follow-up (2026-12-02): added WindowsX64 publish profile and tools/Publish-Candidate.ps1. A clean Release publish succeeded with bundled Microsoft.NETCore.App and Microsoft.WindowsDesktop.App 10.0.15, without trimming or single-file bundling. artifacts/win-x64 contains 481 files before the checksum manifest (171.6 MiB), no test assemblies, SetupSwitch's MIT license, both runtime licenses and the runtime third-party notices. The apphost PE machine field is AMD64 (0x8664); runtimeconfig records included frameworks rather than requiring shared runtime installation. SHA256SUMS.txt identifies every payload file; its SHA-256 is 5EF25AA04E86CCAB8F92CD5573045E3854AFFB0604D847A81E43C0B3CF8362CA. These are packaging checks, not launch or clean-machine proof. README now documents reproducible candidate builds and pending release gates. The artifact has not been launched or published, and the broader release-preparation checkbox remains open for screenshots/manual acceptance and remaining notices review.
 
 ## Cross-phase acceptance checklist
 

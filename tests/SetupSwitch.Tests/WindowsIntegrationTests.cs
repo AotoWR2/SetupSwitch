@@ -89,7 +89,7 @@ public sealed class WindowsIntegrationTests
             Assert.Equal(OperationOutcome.Succeeded, changed.Result.Outcome);
             Assert.Equal(original.Priority, changed.PreviousPriority);
             var stale = target with { Identity = target.Identity with { CreationTime = target.Identity.CreationTime + 1 } };
-            Assert.False((await processes.SetPriorityAsync(stale, ProcessPriority.High, default)).MayHaveChanged);
+            Assert.False((await processes.SetPriorityAsync(stale, ProcessPriority.AboveNormal, default)).MayHaveChanged);
             Assert.Equal(ProcessPriority.BelowNormal, (await processes.ReadPriorityAsync(target, default)).Priority);
         }
         finally
@@ -144,7 +144,7 @@ public sealed class WindowsIntegrationTests
         Assert.Equal(OperationOutcome.Skipped, launch.Outcome);
         var original = await processes.ReadPriorityAsync(second.Target, default);
         var wrongPath = first.Target with { ExecutablePath = second.Executable };
-        Assert.False((await processes.SetPriorityAsync(wrongPath, ProcessPriority.High, default)).MayHaveChanged);
+        Assert.False((await processes.SetPriorityAsync(wrongPath, ProcessPriority.AboveNormal, default)).MayHaveChanged);
         Assert.Equal(original.Priority, (await processes.ReadPriorityAsync(second.Target, default)).Priority);
     }
 
@@ -277,6 +277,7 @@ public sealed class WindowsIntegrationTests
 }
 
 [Trait("Category", "OSChanging")]
+[Trait("Feature", "Power")]
 public sealed class PowerIntegrationTests
 {
     [PowerIntegrationFact]

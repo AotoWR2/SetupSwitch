@@ -31,19 +31,29 @@ public static class ConfigurationJson
 
     public static Configuration Deserialize(ReadOnlyMemory<byte> data)
     {
+        var configuration = DeserializeDocument<Configuration>(data);
+        if (!ConfigurationValidator.Validate(configuration).IsValid) throw new JsonException("Invalid configuration structure.");
+        return configuration;
+    }
+
+    internal static T DeserializeDocument<T>(ReadOnlyMemory<byte> data) where T : class
+    {
         if (data.Length > ConfigurationValidator.MaxBytes) throw new JsonException("Configuration exceeds 1 MiB.");
         using var document = JsonDocument.Parse(data, new JsonDocumentOptions { MaxDepth = ConfigurationValidator.MaxDepth });
         RejectDuplicates(document.RootElement);
-        var configuration = JsonSerializer.Deserialize<Configuration>(data.Span, Options)
+        return JsonSerializer.Deserialize<T>(data.Span, Options)
             ?? throw new JsonException("Configuration must be an object.");
-        if (!ConfigurationValidator.Validate(configuration).IsValid) throw new JsonException("Invalid configuration structure.");
-        return configuration;
     }
 
     public static byte[] Serialize(Configuration configuration)
     {
         ProfileLibrary.EnsureValid(configuration);
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(configuration, Options);
+        return SerializeDocument(configuration);
+    }
+
+    internal static byte[] SerializeDocument<T>(T document)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(document, Options);
         if (bytes.Length > ConfigurationValidator.MaxBytes) throw new JsonException("Configuration exceeds 1 MiB.");
         return bytes;
     }

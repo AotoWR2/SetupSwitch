@@ -4,7 +4,7 @@ namespace SetupSwitch.Windows;
 
 // Native boundary: one lease owns one process handle for verification and operation.
 public sealed record ProcessDetails(ProcessIdentity Identity, string ExecutablePath,
-    string UserSid, int SessionId, bool IsCritical);
+    string UserSid, int SessionId, bool IsCritical, bool IsSystemProcess = false);
 
 // Only OpenProcess's missing-PID result can retire an identity; query failures cannot.
 public sealed class ProcessGoneException : IOException

@@ -121,7 +121,7 @@ public sealed class WindowsProcesses(IProcessAccess access) : IProcesses
 
     private bool Eligible(ProcessDetails details) => details.Identity.Pid > 4 &&
         details.Identity.Pid != access.CurrentPid && details.Identity.CreationTime > 0 &&
-        details.UserSid == access.CurrentUserSid && details.SessionId == access.CurrentSessionId && !details.IsCritical;
+        details.UserSid == access.CurrentUserSid && details.SessionId == access.CurrentSessionId && !details.IsCritical && !details.IsSystemProcess;
 
     private bool VerifyDetails(ProcessDetails details, ProcessTarget target) => Eligible(details) &&
         details.Identity == target.Identity &&

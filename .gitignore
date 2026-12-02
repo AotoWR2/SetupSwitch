@@ -3,5 +3,6 @@
 .vs/
 .tools/
 TestResults/
+artifacts/
 *.user
 *.suo

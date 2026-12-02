@@ -1,6 +1,6 @@
 # SetupSwitch v0.1 specification
 
-Status: Phases 1–3 implemented with local build/test evidence. Phase 2 real-power/manual checks, external CI and Phases 4–6 remain pending. See ROADMAP.md for verification gates.
+Status: Phases 1–4 implemented with local build/test evidence. Phase 4 has partial desktop smoke coverage; its full manual gate, Phase 2 real-power/manual checks and external CI remain pending. Phase 5 tray/single-instance support is implemented; hotkeys are implemented with deterministic evidence; startup is implemented with focused tests; shutdown handling is implemented as best effort; native hotkey/login/logout checks and its full manual gate remain pending. Phase 6 import/export and desktop review/confirmation are implemented with focused tests; manual desktop checks and release verification remain pending. See ROADMAP.md for verification gates.
 
 SetupSwitch is a lightweight, offline Windows desktop utility for switching between user-defined PC profiles. A profile can select an existing power plan, launch or gracefully close selected applications, and apply process priorities to existing and newly launched processes.
 
@@ -31,7 +31,7 @@ Store versioned UTF-8 JSON under `%LocalAppData%\SetupSwitch`. Separate persiste
 | --- | --- |
 | Profile | GUID, name, icon ID, `#RRGGBB` accent, nullable power-plan GUID, close permission, ordered application rules, optional hotkey |
 | Application rule | Absolute local `.exe` path; activation action `None`, `Launch` or `Close`; launch arguments; optional working directory; nullable priority |
-| Priority | Idle, BelowNormal, Normal, AboveNormal or High; never Realtime |
+| Priority | Idle, BelowNormal, Normal or AboveNormal; never High or Realtime |
 | Settings | Startup enabled, nullable default-profile GUID, global closing veto, version |
 | Export envelope | Schema version and profiles; excludes machine settings, logs and restoration state |
 
@@ -43,7 +43,7 @@ Editing an active profile saves its definition but does not mutate the active ex
 
 ## 4. Matching and permissions
 
-Normalize executable paths to absolute, case-insensitive Windows paths; do not match by display name, substring, wildcard or basename alone. A running target requires a verifiable executable path. Path aliases that cannot be resolved safely may be unmatched and reported. Scope managed processes to the current user and interactive session; exclude SetupSwitch itself, system/critical processes and targets whose identity or eligibility cannot be established.
+Normalize executable paths to absolute, case-insensitive Windows paths; do not match by display name, substring, wildcard or basename alone. A running target requires a verifiable executable path. Path aliases that cannot be resolved safely may be unmatched and reported. Scope managed processes to the current user and interactive session; exclude SetupSwitch itself, system/critical processes (including executables under the Windows directory) and targets whose identity or eligibility cannot be established.
 
 Use `(PID, creation time)` as process identity. PID alone is never sufficient for modification, closure or restoration. Revalidate identity when opening a process for an operation; perform the identity check and operation through the same process handle where possible. If identity cannot be verified, skip and report. Never fall back to a newly discovered process sharing an old PID.
 
@@ -87,6 +87,8 @@ Leaving a profile never closes its launched applications. Closing applies only t
 
 ## 7. Priority monitoring and restoration
 
+Maintainer decision (2026-12-01): remove High rather than limiting it to one process. AboveNormal is the maximum configurable priority. High and Realtime are unsupported in the editor, shared validation and native writes. If the original native priority is High or Realtime, skip priority mutation because that baseline cannot be restored using supported writes. Existing JSON containing High is rejected and preserved for explicit repair; never silently downgrade it. This follows [Microsoft scheduling guidance](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities) on reserving High for time-critical work.
+
 Use a cancellable background scan, initially every 2 seconds, only while a profile is active. No busy loop or UI-thread enumeration. Cache already processed identities; dispose handles. On an accessible stable test process, apply the rule by the end of the next completed scan. Short-lived processes that exit between scans may be missed.
 
 Before the first successful change to an identity, capture its current priority. If reading that priority fails, do not write. If the requested priority already matches, no restoration ownership is required. Once changed, preserve the original baseline until restoration succeeds or that identity exits; never overwrite it with SetupSwitch's own applied value.
@@ -114,7 +116,7 @@ Abrupt process termination, a crash or power loss cannot guarantee restoration. 
 - Windows startup is opt-in and per user. Use a user-level startup registration pointing to the installed executable with an internal startup flag. Disabling it removes only SetupSwitch's own entry. No administrator access or scheduled privileged task.
 - An enabled startup registration launches minimized to tray and activates the designated existing default once. With a missing/invalid default, remain inactive and report the problem. A normal interactive launch opens the main window without automatic activation.
 - Enforce one instance per user/session. A second interactive launch focuses the existing instance and exits; a startup launch finding an existing instance exits without activation. Startup registration and shortcut handling must not create duplicate monitors.
-- Allow one optional global hotkey per profile. Validate combinations and conflicts inside the app; register with Windows to detect external conflicts. Reject bare keys and OS-reserved combinations when known, and treat registration refusal as authoritative.
+- Allow one optional global hotkey per profile. Validate combinations and conflicts inside the app; register with Windows to detect external conflicts. Reject bare keys, Windows-key combinations, Alt+F4 and F12, and treat registration refusal as authoritative.
 - A failed hotkey registration leaves that binding inactive, identifies the conflict and allows editing; other bindings work. Use no-repeat behavior and transition serialization. On edit, preserve the old binding if the replacement cannot be registered. Unregister on profile deletion and exit. No keyboard hook/keylogging.
 
 ## 10. JSON import/export validation
@@ -123,7 +125,7 @@ Import is configuration review, never execution. Parse using System.Text.Json wi
 
 Initial bounds: 1 MiB per import, nesting depth 16, 100 profiles per library/import, 100 rules per profile, 80 characters per profile name, 32 per icon ID, 1,024 per path and 4,096 per arguments string. Enforce these consistently in editor, importer and storage. Reject control characters in names/paths and null characters everywhere. Paths must be absolute local drive paths to `.exe` files; no URLs, UNC paths, shell commands or relative execution paths. Unknown built-in icon IDs use a visibly reported default icon.
 
-Validate structure first, then preview machine-specific availability. Missing executable files, working directories and power-plan GUIDs are visible portability warnings; allow saving such profiles for repair, but activation skips unavailable operations. Display actions, arguments, close permission and requested High priorities before confirmation.
+Validate structure first, then preview machine-specific availability. Missing executable files, working directories and power-plan GUIDs are visible portability warnings; allow saving such profiles for repair, but activation skips unavailable operations. Display actions, arguments, close permission and requested priorities before confirmation.
 
 On confirmed import, add profiles as copies with new GUIDs; never overwrite existing profiles. Resolve name collisions with a visible “(imported)” suffix. Keep requested hotkeys visible in the preview but leave imported hotkeys unassigned until the user chooses them locally. Do not change startup, default profile, global closing veto or active profile. Keep per-profile close permission as imported, prominently shown. Cancellation changes nothing.
 
@@ -145,7 +147,7 @@ Target low idle overhead: one monitor, no scan while inactive, bounded memory/lo
 | AC-02 | Activation from window, tray and hotkey enters the same serialized coordinator; repeated requests cannot produce overlapping transitions or monitors. |
 | AC-03 | With initial power plan P0, activate A/P1, B/P2 and C/unchanged: P2 remains until Deactivate restores P0. Same-profile activation never resets P0. |
 | AC-04 | Failed baseline read causes zero power writes, while launch/priority work continues. Missing destination/baseline plans produce warnings without fallback creation. |
-| AC-05 | A process initially BelowNormal changed to High returns to BelowNormal on switch/deactivation/normal exit. A shared target restores before the next profile writes. |
+| AC-05 | A process initially BelowNormal changed to AboveNormal returns to BelowNormal on switch/deactivation/normal exit. A shared target restores before the next profile writes. |
 | AC-06 | A process exiting and a new process reusing its PID never receive the old identity's restoration. Identity verification failure produces no unsafe write. |
 | AC-07 | A failed restore remains pending; a later transition does not replace the original baseline. Retry succeeds or exit/PID mismatch retires the record correctly. |
 | AC-08 | New matching processes receive priority by the next completed scan; manual app close/reopen does not trigger launch/close actions. Stale monitor callbacks after deactivation perform no writes. |

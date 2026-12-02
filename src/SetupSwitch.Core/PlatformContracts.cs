@@ -31,3 +31,10 @@ public sealed record ApplicationCandidate(string Name, string? ExecutablePath, s
     string? WorkingDirectory, OperationResult Result);
 public sealed record ApplicationDiscoveryResult(ImmutableArray<ApplicationCandidate> Applications,
     ImmutableArray<OperationResult> Issues);
+
+public interface IApplicationDiscovery
+{
+    Task<ApplicationDiscoveryResult> RunningAsync(CancellationToken cancellationToken);
+    Task<ApplicationDiscoveryResult> InstalledAsync(CancellationToken cancellationToken);
+    Task<ApplicationCandidate> SelectFileAsync(string path, CancellationToken cancellationToken);
+}

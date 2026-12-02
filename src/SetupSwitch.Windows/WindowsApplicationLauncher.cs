@@ -22,6 +22,8 @@ public sealed class WindowsApplicationLauncher(IProcesses processes, IExecutable
         if (rule.Action != ActivationAction.Launch)
             return new(OperationOutcome.Skipped, "Launch", rule.ExecutablePath, "Rule does not request launching.");
         var path = ConfigurationValidator.NormalizeLocalPath(rule.ExecutablePath, true)!;
+        if (WindowsTargetPolicy.IsSystemPath(path))
+            return new(OperationOutcome.Warning, "Launch", path, "Windows-directory executables are excluded from application management.");
         var scan = await processes.ScanAsync(cancellationToken).ConfigureAwait(false);
         if (scan.Processes.Any(p => string.Equals(p.ExecutablePath, path, StringComparison.OrdinalIgnoreCase)))
             return new(OperationOutcome.Skipped, "Launch", path, "An exact-path process is already running.");

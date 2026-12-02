@@ -25,6 +25,7 @@ public sealed class AtomicFileCommit : IAtomicFileCommit
 public sealed class ConfigurationStore
 {
     private readonly string path;
+    public string FilePath => path;
     private readonly IAtomicFileCommit commit;
     private readonly SemaphoreSlim gate = new(1, 1);
     public static string DefaultPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

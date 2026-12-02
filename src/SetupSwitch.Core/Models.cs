@@ -3,7 +3,7 @@ using System.Collections.Immutable;
 namespace SetupSwitch.Core;
 
 public enum ActivationAction { None, Launch, Close }
-public enum ProcessPriority { Idle, BelowNormal, Normal, AboveNormal, High }
+public enum ProcessPriority { Idle, BelowNormal, Normal, AboveNormal }
 public enum OperationOutcome { Succeeded, Skipped, Warning, Failed }
 public sealed record OperationResult(OperationOutcome Outcome, string Action, string Target, string Reason);
 public readonly record struct ProcessIdentity(int Pid, long CreationTime);

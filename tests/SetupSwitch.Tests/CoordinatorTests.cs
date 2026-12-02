@@ -6,6 +6,19 @@ namespace SetupSwitch.Tests;
 public sealed class CoordinatorTests
 {
     [Fact]
+    public async Task RemovedHighValueRejectsActivationWithoutDisturbingActiveProfile()
+    {
+        var rig = new CoordinatorRig();
+        await using var coordinator = rig.Coordinator;
+        var active = CoordinatorRig.Profile();
+        await coordinator.ActivateAsync(active);
+        var calls = rig.Calls.ToArray();
+        await coordinator.ActivateAsync(CoordinatorRig.Profile("Unsafe", priority: (ProcessPriority)4));
+        Assert.Same(active, coordinator.Snapshot.ActiveProfile);
+        Assert.Equal(calls, rig.Calls);
+    }
+
+    [Fact]
     public async Task PowerBaselineSurvivesSwitchesReactivationAndLeaveUnchanged()
     {
         var rig = new CoordinatorRig();
@@ -36,7 +49,7 @@ public sealed class CoordinatorTests
         await coordinator.ActivateAsync(profile);
         Assert.Empty(rig.Power.Writes);
         Assert.Contains("launch", rig.Calls);
-        Assert.Contains("priority:High", rig.Calls);
+        Assert.Contains("priority:AboveNormal", rig.Calls);
         Assert.Equal(1, rig.Power.Captures);
         await coordinator.DeactivateAsync();
         rig.Power.CaptureFails = false;
@@ -85,8 +98,8 @@ public sealed class CoordinatorTests
         await using var coordinator = rig.Coordinator;
         var id = rig.Processes.Add();
         await coordinator.ActivateAsync(CoordinatorRig.Profile());
-        await coordinator.ActivateAsync(CoordinatorRig.Profile("B", priority: ProcessPriority.AboveNormal));
-        Assert.Equal([ProcessPriority.High, ProcessPriority.BelowNormal, ProcessPriority.AboveNormal], rig.Processes.Writes.Select(w => w.Priority));
+        await coordinator.ActivateAsync(CoordinatorRig.Profile("B", priority: ProcessPriority.Normal));
+        Assert.Equal([ProcessPriority.AboveNormal, ProcessPriority.BelowNormal, ProcessPriority.Normal], rig.Processes.Writes.Select(w => w.Priority));
         await coordinator.DeactivateAsync();
         Assert.Equal(ProcessPriority.BelowNormal, rig.Processes.Priorities[id]);
     }
@@ -210,7 +223,7 @@ public sealed class CoordinatorTests
         await coordinator.ActivateAsync(profile);
         Assert.Same(profile, coordinator.Snapshot.ActiveProfile);
         Assert.Equal(CoordinatorStatus.ActiveWithWarnings, coordinator.Snapshot.Status);
-        Assert.Equal(ProcessPriority.High, rig.Processes.Priorities[id]);
+        Assert.Equal(ProcessPriority.AboveNormal, rig.Processes.Priorities[id]);
     }
 
     [Fact]
@@ -250,7 +263,7 @@ public sealed class CoordinatorTests
     {
         var rig = new CoordinatorRig();
         await using var coordinator = rig.Coordinator;
-        var id = rig.Processes.Add(priority: ProcessPriority.High);
+        var id = rig.Processes.Add(priority: ProcessPriority.AboveNormal);
         await coordinator.ActivateAsync(CoordinatorRig.Profile());
         Assert.Equal(0, coordinator.Snapshot.PriorityRestorations);
         rig.Processes.Priorities[id] = ProcessPriority.Normal;

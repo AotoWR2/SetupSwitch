@@ -54,7 +54,7 @@ internal sealed class CoordinatorRig
         Launcher = new(Calls);
         Coordinator = new(Power, Processes, Launcher, Clock);
     }
-    public static Profile Profile(string name = "Test", Guid? plan = null, ProcessPriority? priority = ProcessPriority.High,
+    public static Profile Profile(string name = "Test", Guid? plan = null, ProcessPriority? priority = ProcessPriority.AboveNormal,
         ActivationAction action = ActivationAction.None) => Core.Profile.Create(name) with
     {
         PowerPlanId = plan,

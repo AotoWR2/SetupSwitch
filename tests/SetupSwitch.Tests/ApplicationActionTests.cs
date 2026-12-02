@@ -8,6 +8,16 @@ namespace SetupSwitch.Tests;
 public sealed class ApplicationActionTests
 {
     [Fact]
+    public async Task WindowsComponentsCannotBeLaunchedThroughProfileRules()
+    {
+        var access = new FakeLaunchAccess();
+        var result = await new WindowsApplicationLauncher(new WindowsProcesses(new FakeProcessAccess()), access)
+            .LaunchAsync(new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "notepad.exe"), ActivationAction.Launch), default);
+        Assert.Equal(OperationOutcome.Warning, result.Outcome);
+        Assert.Empty(access.Starts);
+    }
+
+    [Fact]
     public async Task LaunchUsesExactPathAndLiteralArguments()
     {
         var processes = new FakeProcessAccess();

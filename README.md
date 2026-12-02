@@ -2,7 +2,7 @@
 
 A Windows 11 desktop utility for user-defined PC profiles. The planned product selects existing power plans, launches or gracefully closes exact-path applications, and applies process priorities. See [SPEC.md](SPEC.md) for behavior and [ROADMAP.md](ROADMAP.md) for sequencing.
 
-Phase 1 provides immutable configuration models, service-level profile CRUD, shared validation and bounded JSON storage with atomic replacement. Phase 2 adds Windows power/process adapters, direct launching, graceful close observation and application discovery. Phase 3 adds the serialized profile coordinator, restoration bookkeeping, priority monitoring and bounded exit cleanup. The WPF executable remains a foundation placeholder and does not yet invoke these services. The profile editor, tray, hotkeys, startup and import/export are not implemented yet.
+Phase 1 provides immutable configuration models, service-level profile CRUD, shared validation and bounded JSON storage with atomic replacement. Phase 2 adds Windows power/process adapters, direct launching, graceful close observation and application discovery. Phase 3 adds the serialized profile coordinator, restoration bookkeeping, priority monitoring and bounded exit cleanup. Phase 4 adds the dark Overview, Profiles, Activity and Settings interface, profile editing and application pickers, activation controls, closing permissions and bounded activity logs. Phase 5 now adds tray controls and one instance per user/session. Closing hides the window and keeps the session running; use Exit SetupSwitch or tray Exit to attempt restoration and quit. Per-profile global hotkeys are implemented with conflict reporting and replacement rollback; native manual verification remains pending. Optional per-user startup and default-profile activation are implemented; real login verification remains pending. Settings includes reviewed import-as-copies and saved-profile export; live dialog checks remain pending.
 
 ## Build and test
 
@@ -28,6 +28,14 @@ $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 ~~~
 
 The .tools directory is ignored and not needed when using an installed SDK.
+
+## Local Windows x64 candidate
+
+With the pinned SDK installed, run `./tools/Publish-Candidate.ps1` from PowerShell. For this workspace's SDK, use `./tools/Publish-Candidate.ps1 -Dotnet "$PWD/.tools/dotnet/dotnet.exe"` after the environment setup above.
+
+The script produces `artifacts/win-x64` with SetupSwitch.App.exe, the bundled .NET/Windows Desktop runtime, license notices and SHA256SUMS.txt. Keep the whole directory together; a separately installed .NET runtime is not required. Move an existing candidate elsewhere before rebuilding so stale files cannot enter the new package. Runtime pack restoration needs NuGet access. The build remains untrimmed and uses separate files for WPF compatibility and straightforward inspection.
+
+Launch SetupSwitch.App.exe normally, without administrator privileges. This is a local test candidate, not an approved release: real login/logout, hotkey, full desktop, performance and clean-machine checks remain pending in ROADMAP.md. Building it does not install startup entries or activate profiles. Nothing is uploaded or published.
 
 ## Opt-in native verification
 
@@ -57,18 +65,60 @@ That test restores the original plan in finally, but OS termination can prevent 
 
 ## Configuration and recovery
 
-The future application composition root will use one ConfigurationStore for %LocalAppData%\SetupSwitch\configuration.json. The placeholder window does not load or write that location. The service validates before writing, flushes a unique temporary file in the same directory, and atomically replaces the primary while preserving its prior valid contents as configuration.json.bak. Cancellation before commit leaves the old file intact. Filesystem durability still depends on the OS and storage device.
+The application uses one ConfigurationStore for %LocalAppData%\SetupSwitch\configuration.json. Saving profiles or settings writes that location; opening the app does not automatically activate a profile. The service validates before writing, flushes a unique temporary file in the same directory, and atomically replaces the primary while preserving its prior valid contents as configuration.json.bak. Cancellation before commit leaves the old file intact. Filesystem durability still depends on the OS and storage device.
 
-Corrupt files are left untouched. A valid backup is returned with BackupAvailable, an explicit recovery warning, and saving is blocked. Until the recovery UI is implemented, close the application, copy the damaged primary to a diagnostic location, then copy the reviewed valid backup to the primary path. A missing primary with an existing backup also requires review. Never delete the only valid copy.
+Corrupt files are left untouched. A valid backup is returned with BackupAvailable, an explicit recovery warning, and saving is blocked. The Settings page explains recovery and offers Reload. Close the application, copy the damaged primary to a diagnostic location, then copy the reviewed valid backup to the primary path. A missing primary with an existing backup also requires review. Never delete the only valid copy.
 
-Schema v1 rejects unknown/missing fields, duplicate properties, unknown enum values, invalid IDs and structural bounds violations. Unavailable machine targets remain valid for later repair. Unknown icon IDs yield a warning and must display the default icon in the future editor. Built-in IDs are profile, game, work, media and leaf. Hotkeys currently accept Ctrl/Alt/Shift modifiers with letters, digits or F1–F24; Windows-key combinations and Alt+F4 are excluded. Native registration conflict handling comes in Phase 5.
+Schema v1 rejects unknown/missing fields, duplicate properties, unknown enum values, invalid IDs and structural bounds violations. Unavailable machine targets remain valid for later repair. Unknown icon IDs yield a warning and display the default icon in the editor. Built-in IDs are profile, game, work, media and leaf. Hotkeys currently accept Ctrl/Alt/Shift modifiers with letters, digits or F1–F24; Windows-key combinations, Alt+F4 and F12 are excluded. Windows registration refusal is reported; use a different combination.
 
 Configuration contains no process IDs or restoration snapshots. Runtime executable matching requires verified exact paths; lexical normalization cannot resolve filesystem aliases. Graceful close refusal and unsaved-work dialogs are left alone. v0.1 will not guarantee restoration after crashes, forced termination or power loss. Resource and energy savings have not been measured.
 
 The coordinator retains the power plan from before first activation across switches and reactivation. It retains original priorities until restoration succeeds or the original process exits. Manual priority changes are not continuously overwritten, but deactivation restores the captured original. Failed cleanup stays visible and Deactivate retries it. Exit has a ten-second caller budget and reports incomplete cleanup instead of promising restoration after a blocked OS operation.
 
-See [Phase 3 evidence and state contract](docs/phase-3.md) for the 102-test deterministic result, cancellation behavior, monitoring limits and the upcoming UI's status fields.
+See [Phase 3 evidence and state contract](docs/phase-3.md) for the 102-test deterministic result, cancellation behavior, monitoring limits and the coordinator status fields.
 
 ## Development
 
 Read [AGENTS.md](AGENTS.md) before changes. Dependencies are App → Core + Windows, Windows → Core; Core has no UI or Windows dependency. [Phase 1 evidence](docs/phase-1.md) records toolchain decisions, validation and pending checks. Licensed under [MIT](LICENSE).
+
+## Current desktop usage
+
+Create a profile under Profiles, choose an existing power plan or Leave unchanged, and add exact executable rules using Running, Installed, Browse or manual entry. Save, select the profile, then Activate selected. Review Activity for partial outcomes; Deactivate retries pending restoration. Edits to an active profile take effect only on explicit reactivation.
+
+Priorities are Leave unchanged, Idle, BelowNormal, Normal and AboveNormal. High and Realtime cannot be configured or written. Processes whose original priority is High or Realtime are left unchanged by priority rules. Legacy JSON containing High is preserved and rejected: back up the file, explicitly change those rules to a supported priority or null, then reload. No automatic downgrade is performed. Windows-directory executables are excluded from application management, including the system copy of Notepad.
+
+See [Phase 4 evidence](docs/phase-4.md) for verified UI flows and remaining manual checks.
+
+## Tray and single-instance behavior
+
+Use the notification-area menu to Open, activate a saved profile, Deactivate or Exit. Tray activation uses the saved definition and keeps unsaved editor changes. Opening SetupSwitch again reveals the existing window without activating anything. If tray creation fails, window close exits instead. See [Phase 5 evidence](docs/phase-5.md) for verified behavior and pending checks.
+
+## Global shortcuts
+
+Enter a combination such as Ctrl+Alt+G in the profile editor and save. Leave it blank to remove the shortcut. Registration conflicts or failed saves retain the previous binding. Shortcuts activate the saved profile and preserve unsaved editor changes. Keyboard repeats and activations during transitions are ignored. Status appears in the editor and Settings; startup conflicts also appear in the main message.
+
+Native hotkey verification is deliberately excluded from normal tests. To opt in on a desktop where Ctrl+Alt+Shift+F24 may be temporarily reserved:
+
+~~~powershell
+$env:SETUPSWITCH_HOTKEY_TESTS = '1'
+try {
+    dotnet test SetupSwitch.sln --no-build --settings tests/hotkeys.runsettings
+} finally {
+    Remove-Item Env:\SETUPSWITCH_HOTKEY_TESTS
+}
+~~~
+
+The fixture uses only its own message window and registrations, sends no keystrokes, and cleans up in finally. It has not yet been run. Real held-key and hidden-window checks remain pending. Existing F12 configurations must be backed up and explicitly repaired before loading; F12 is reserved by Windows for debugging.
+## Windows startup
+
+Launch the installed SetupSwitch.App.exe, select a default profile in Settings, enable Start with Windows, and save. Login starts in the tray and applies the saved default once. Ordinary launches only open the window. Save with the checkbox cleared to disable startup.
+
+Startup status reports missing/moved executable paths and registration failures. If registration is incomplete, the preference may already be saved; correct the reported problem and save again. A disabled saved preference prevents automatic activation even if Windows could not remove a stale entry. Development launches through dotnet cannot enable startup. Actual login behavior still requires manual verification; see the Phase 5 evidence above.
+
+During Windows logout/shutdown, SetupSwitch starts best-effort cleanup without blocking logout or prompting to save drafts. Windows may end the process before restoration finishes. Use explicit Exit and wait for it to finish before logging out when restoration matters.
+
+## Import and export
+
+In Settings, choose **Import profiles…** and select a SetupSwitch profile export. Review each profile's actions, closing permission, arguments, priority, power plan and availability warnings, then choose **Import copies** or **Cancel**. Copies receive new IDs and unique names; imported shortcuts remain unassigned. Import leaves the active profile, unsaved editor changes and local settings intact. Missing targets can be saved for later repair.
+
+**Export saved profiles…** writes all saved profiles to a separate JSON file, excluding local settings and unsaved edits. Paths and arguments may reveal personal data: inspect the file before sharing it. Import/export does not activate profiles. The live review window and file-picker behavior still await manual desktop verification.

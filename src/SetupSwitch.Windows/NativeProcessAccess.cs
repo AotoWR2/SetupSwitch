@@ -73,7 +73,8 @@ public sealed class NativeProcessAccess : IProcessAccess
             {
                 if (!Native.GetTokenInformation(token, 12, out var session, sizeof(int), out _))
                     throw new Win32Exception(Marshal.GetLastWin32Error());
-                return new(new(pid, creation), path.ToString(), identity.User?.Value ?? throw new Win32Exception(5), session, critical);
+                return new(new(pid, creation), path.ToString(), identity.User?.Value ?? throw new Win32Exception(5), session, critical,
+                    WindowsTargetPolicy.IsSystemPath(path.ToString()));
             }
         }
 
@@ -83,7 +84,6 @@ public sealed class NativeProcessAccess : IProcessAccess
             0x4000 => ProcessPriority.BelowNormal,
             0x20 => ProcessPriority.Normal,
             0x8000 => ProcessPriority.AboveNormal,
-            0x80 => ProcessPriority.High,
             0 => throw new Win32Exception(Marshal.GetLastWin32Error()),
             // An unsupported original value cannot safely be restored; skip mutation.
             _ => throw new Win32Exception(50)
@@ -97,7 +97,6 @@ public sealed class NativeProcessAccess : IProcessAccess
                 ProcessPriority.BelowNormal => 0x4000,
                 ProcessPriority.Normal => 0x20,
                 ProcessPriority.AboveNormal => 0x8000,
-                ProcessPriority.High => 0x80,
                 _ => throw new ArgumentOutOfRangeException(nameof(priority))
             };
             if (!Native.SetPriorityClass(handle, value)) throw new Win32Exception(Marshal.GetLastWin32Error());

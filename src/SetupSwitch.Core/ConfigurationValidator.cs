@@ -84,6 +84,7 @@ public static partial class ConfigurationValidator
         if (modifiers.Any(m => m is not ("CTRL" or "ALT" or "SHIFT"))) return null;
         var key = parts[^1];
         if (!KeyPattern().IsMatch(key)) return null;
+        if (key == "F12") return null; // Reserved for the Windows debugger.
         if (modifiers.Contains("ALT") && key == "F4") return null;
         return string.Join('+', modifiers.Order(StringComparer.Ordinal)) + "+" + key;
     }
