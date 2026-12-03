@@ -144,14 +144,16 @@ public partial class MainWindow : Window
             var result = await model.ShutdownAsync();
             if (!sessionEnding && result.Snapshot.CleanupIncomplete)
                 MessageBox.Show(this, "Some settings could not be restored before exit. Review the local activity log. Restoration after process exit is not guaranteed.", "Restoration incomplete", MessageBoxButton.OK, MessageBoxImage.Warning);
-            if (!sessionEnding) { allowClose = true; Close(); }
+            // Shutdown may already be complete (for example after another exit path).
+            // Always leave the current Closing event before requesting the final close.
+            if (!sessionEnding) { allowClose = true; await Dispatcher.InvokeAsync(Close); }
         }
         catch (Exception ex)
         {
             if (!sessionEnding)
             {
                 MessageBox.Show(this, $"Exit cleanup failed ({ex.GetType().Name}). Restoration may be incomplete.", "Exit problem", MessageBoxButton.OK, MessageBoxImage.Warning);
-                allowClose = true; Close();
+                allowClose = true; await Dispatcher.InvokeAsync(Close);
             }
         }
     }

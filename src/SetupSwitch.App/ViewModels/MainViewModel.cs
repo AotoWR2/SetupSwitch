@@ -25,6 +25,8 @@ public sealed class MainViewModel : ObservableObject
     private readonly CancellationTokenSource lifetime = new();
     private readonly CancellationToken lifetimeToken;
     private CancellationTokenSource? discoveryCancellation;
+    private CancellationTokenSource? importCancellation;
+    public bool PreparingImport => importCancellation is not null;
     private Configuration library = Configuration.Empty;
     private CoordinatorSnapshot? lastSnapshot;
     private HashSet<OperationResult> previousResults = new(ReferenceEqualityComparer.Instance);
@@ -85,6 +87,12 @@ public sealed class MainViewModel : ObservableObject
         SaveSettingsCommand = AsyncCommand(SaveSettingsAsync, () => CanEdit);
         ClearDefaultCommand = Command(() => DefaultProfileId = null, () => CanEdit);
         ImportCommand = AsyncCommand(ImportAsync, () => CanEdit);
+        CancelImportCommand = Command(() =>
+        {
+            importCancellation?.Cancel();
+            Message = "Cancelling import checks…";
+            RefreshCommands();
+        }, () => importCancellation is { IsCancellationRequested: false });
         ExportCommand = AsyncCommand(ExportAsync, () => CanEdit && Profiles.Count > 0);
         ReloadCommand = AsyncCommand(InitializeAsync, () => !working && !pickerOpen && !shuttingDown && coordinator.Snapshot.ActiveProfile is null);
     }
@@ -192,19 +200,32 @@ public sealed class MainViewModel : ObservableObject
     public UiCommand ClearDefaultCommand { get; }
     public UiCommand ReloadCommand { get; }
     public UiCommand ImportCommand { get; }
+    public UiCommand CancelImportCommand { get; }
     public UiCommand ExportCommand { get; }
 
     private async Task ImportAsync()
     {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken);
         IsWorking = true;
         try
         {
             var path = dialogs.PickImport();
             if (path is null) return;
             var current = library;
+            importCancellation = cancellation;
+            Notify(nameof(PreparingImport)); RefreshCommands();
+            Message = "Reading import and checking availability…";
+            var progress = new Progress<string>(message =>
+            {
+                // Progress callbacks may already be queued when cancellation or completion occurs.
+                if (ReferenceEquals(importCancellation, cancellation) && !cancellation.IsCancellationRequested)
+                    Message = message;
+            });
             var (preview, review) = await Task.Run(() => ProfileTransferFiles.ReadPreviewAsync(
-                path, current, discovery, readPlans, lifetimeToken), lifetimeToken);
-            lifetimeToken.ThrowIfCancellationRequested();
+                path, current, discovery, readPlans, cancellation.Token, progress), cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+            importCancellation = null;
+            Notify(nameof(PreparingImport)); RefreshCommands();
             if (preview.RequestedProfiles.IsEmpty) { Message = "The import contains no profiles."; return; }
             if (!dialogs.ReviewImport(review)) { Message = "Import cancelled. No profiles were changed."; return; }
             lifetimeToken.ThrowIfCancellationRequested();
@@ -214,11 +235,13 @@ public sealed class MainViewModel : ObservableObject
             Notify(nameof(ProfileCount)); Notify(nameof(IsEmpty));
             Message = $"Imported {preview.RequestedProfiles.Length} profiles as copies. Shortcuts are unassigned. Review unavailable targets before activation.";
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        { Message = "Import cancelled. No profiles were changed."; }
         catch (System.Text.Json.JsonException) { Message = "Import rejected: invalid, unsupported or oversized profile JSON. No profiles were changed."; }
         catch (ArgumentException) { Message = "Import rejected: the profiles or combined library exceed the configuration limits."; }
         catch (IOException) { Message = "Import could not read or save the file. Check access and try again."; }
         catch (UnauthorizedAccessException) { Message = "Import file access was denied."; }
-        finally { IsWorking = false; }
+        finally { importCancellation = null; Notify(nameof(PreparingImport)); IsWorking = false; }
     }
 
     private async Task ExportAsync()

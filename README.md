@@ -4,7 +4,15 @@ A Windows 11 desktop utility for user-defined PC profiles. The planned product s
 
 Phase 1 provides immutable configuration models, service-level profile CRUD, shared validation and bounded JSON storage with atomic replacement. Phase 2 adds Windows power/process adapters, direct launching, graceful close observation and application discovery. Phase 3 adds the serialized profile coordinator, restoration bookkeeping, priority monitoring and bounded exit cleanup. Phase 4 adds the dark Overview, Profiles, Activity and Settings interface, profile editing and application pickers, activation controls, closing permissions and bounded activity logs. Phase 5 now adds tray controls and one instance per user/session. Closing hides the window and keeps the session running; use Exit SetupSwitch or tray Exit to attempt restoration and quit. Per-profile global hotkeys are implemented with conflict reporting and replacement rollback; native manual verification remains pending. Optional per-user startup and default-profile activation are implemented; real login verification remains pending. Settings includes reviewed import-as-copies and saved-profile export; live dialog checks remain pending.
 
-## Build and test
+## Install without a terminal
+
+The preview installer is **SetupSwitch-0.1.0-preview-win-x64-Setup.exe**. Double-click it, follow the wizard, then open **SetupSwitch** from the Start menu. An optional desktop shortcut is offered. No .NET download, command line or administrator access is required on Windows 11 x64. Startup stays off unless you enable it in the app.
+
+Use **Exit SetupSwitch** before updating or uninstalling; closing its window only hides it. Uninstall through Windows Settings → Apps → Installed apps. Your profiles are kept for a later reinstall. The uninstaller removes a startup entry only if it points to this installation.
+
+The installer is currently a local, unsigned preview under `artifacts/installer`, not a published download. Windows may show an unknown-publisher/reputation warning; code signing and release acceptance remain pending. A public download can be added when a release is explicitly approved. Installer install/update/uninstall flows still require manual verification.
+
+## Developer build and test
 
 Install the Windows x64 **.NET SDK 10.0.404**, pinned in global.json. A runtime alone is insufficient. From the repository root:
 
@@ -36,6 +44,8 @@ With the pinned SDK installed, run `./tools/Publish-Candidate.ps1` from PowerShe
 The script produces `artifacts/win-x64` with SetupSwitch.App.exe, the bundled .NET/Windows Desktop runtime, license notices and SHA256SUMS.txt. Keep the whole directory together; a separately installed .NET runtime is not required. Move an existing candidate elsewhere before rebuilding so stale files cannot enter the new package. Runtime pack restoration needs NuGet access. The build remains untrimmed and uses separate files for WPF compatibility and straightforward inspection.
 
 Launch SetupSwitch.App.exe normally, without administrator privileges. This is a local test candidate, not an approved release: real login/logout, hotkey, full desktop, performance and clean-machine checks remain pending in ROADMAP.md. Building it does not install startup entries or activate profiles. Nothing is uploaded or published.
+
+To wrap the candidate in the wizard installer, use Inno Setup **7.1.1** and run `./tools/Build-Installer.ps1 -Compiler 'C:/path/to/ISCC.exe'`. It checks the payload hashes before producing the Setup EXE and its SHA-256 file under `artifacts/installer`. Inno Setup is a build-only dependency with a permissive license; it is not required on users' computers. See [Inno Setup](https://jrsoftware.org/inno-setup/downloads) and its license for tool installation. This repository does not implement a custom installer engine or automatic updater.
 
 ## Opt-in native verification
 
@@ -117,8 +127,24 @@ Startup status reports missing/moved executable paths and registration failures.
 
 During Windows logout/shutdown, SetupSwitch starts best-effort cleanup without blocking logout or prompting to save drafts. Windows may end the process before restoration finishes. Use explicit Exit and wait for it to finish before logging out when restoration matters.
 
+## Measuring desktop resource use
+
+`tools/Measure-Desktop.ps1` samples an already running process without changing its state. Obtain its PID from Task Manager's Details tab, configure the intended workload yourself, minimize it to the tray, and then run:
+
+~~~powershell
+./tools/Measure-Desktop.ps1 -TargetProcessId 1234 -Scenario Active -ProfileCount 20 -ActiveRuleCount 100 -BuildLabel 'Release candidate' -OutputPath artifacts/performance-active.json
+~~~
+
+Replace 1234 with the actual PID. The default is 30 seconds of warm-up followed by at least five minutes of sampling. Scenario and profile/rule counts are declarations, not automatically verified. Use only a deliberately prepared workload; the script does not activate a profile or alter power, priority, startup or hotkeys. It records CPU normalized across logical processors, resident private working set, handles, host process count and machine/build details. It refuses to overwrite an existing report and aborts if the process exits. Do not equate private working set with committed private bytes or treat a short inactive run as the active release target.
+
+For a reproducible workload without applying real settings, build the solution in Release and run `./tools/Measure-SafeWorkload.ps1`. It uses the existing test helper, real WPF window and native process discovery with 20 test-owned profiles and 100 deliberately unmatched priority rules. All mutation adapters reject writes; startup/hotkeys are unassigned. The runner verifies the active rule count, hides the window, performs the default warm-up/five-minute measurement, signals graceful cleanup, then checks at least 150 scans and zero mutation attempts. It uses a fresh directory under `artifacts/performance-active` and never writes your real configuration. The workload cancels after eight minutes, but a blocked native call or cleanup dialog can still prevent exit; the runner reports that failure instead of terminating the process. Set DOTNET_ROOT as shown above when using the local SDK.
+
+This is a safe unmatched-rule test workload, not proof of performance while managing live targets or running the installed executable. Raw reports include the workload description and assembly hashes; keep those limitations alongside any measurements.
+
 ## Import and export
 
 In Settings, choose **Import profiles…** and select a SetupSwitch profile export. Review each profile's actions, closing permission, arguments, priority, power plan and availability warnings, then choose **Import copies** or **Cancel**. Copies receive new IDs and unique names; imported shortcuts remain unassigned. Import leaves the active profile, unsaved editor changes and local settings intact. Missing targets can be saved for later repair.
 
-**Export saved profiles…** writes all saved profiles to a separate JSON file, excluding local settings and unsaved edits. Paths and arguments may reveal personal data: inspect the file before sharing it. Import/export does not activate profiles. The live review window and file-picker behavior still await manual desktop verification.
+While availability is being checked, the status area shows progress and **Cancel import checks**. Cancellation discards the pending import; a file check already in progress may need to finish before the app is ready for another import.
+
+**Export saved profiles…** writes all saved profiles to a separate JSON file, excluding local settings and unsaved edits. Paths and arguments may reveal personal data: inspect the file before sharing it. Import/export does not activate profiles. The native import picker, visible preview warnings and Cancel flow have desktop smoke coverage; full keyboard, confirmed import and export checks remain pending.

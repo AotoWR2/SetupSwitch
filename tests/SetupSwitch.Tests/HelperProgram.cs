@@ -12,6 +12,12 @@ internal static class HelperProgram
         if (args.Length < 3 || args[0] != "--setupswitch-test-helper") return;
         var root = args[1];
         var mode = args[2];
+        if (mode == "performance")
+        {
+            if (Environment.GetEnvironmentVariable("SETUPSWITCH_PERFORMANCE_TESTS") != "1") return;
+            DesktopPerformanceHelper.Run(root);
+            return;
+        }
         if (mode == "instance-probe" && args.Length == 5)
         {
             using var instance = new SetupSwitch.Windows.SingleInstance(args[3]);

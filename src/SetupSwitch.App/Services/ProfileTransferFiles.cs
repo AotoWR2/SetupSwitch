@@ -9,11 +9,15 @@ internal static class ProfileTransferFiles
     // Called on a worker: file existence checks and JSON processing must not block WPF.
     public static async Task<(ProfileImportPreview Preview, string Review)> ReadPreviewAsync(
         string path, Configuration library, IApplicationDiscovery discovery,
-        Func<CancellationToken, Task<PowerPlanListResult>> readPlans, CancellationToken token)
+        Func<CancellationToken, Task<PowerPlanListResult>> readPlans, CancellationToken token,
+        IProgress<string>? progress = null)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-            4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        var preview = ProfileTransfer.PrepareImport(library, await ProfileTransfer.ReadAsync(stream, token));
+        ProfileExport imported;
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            4096, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            imported = await ProfileTransfer.ReadAsync(stream, token);
+        var preview = ProfileTransfer.PrepareImport(library, imported);
+        token.ThrowIfCancellationRequested();
         var plans = await readPlans(token);
         var text = new StringBuilder("Review all profiles below before choosing Import copies.\n" +
             "Applications will not be run or closed. Startup, default profile and closing veto stay unchanged.\n" +
@@ -22,6 +26,7 @@ internal static class ProfileTransferFiles
         for (var i = 0; i < preview.RequestedProfiles.Length; i++)
         {
             token.ThrowIfCancellationRequested();
+            progress?.Report($"Checking imported profile {i + 1} of {preview.RequestedProfiles.Length}…");
             var profile = preview.RequestedProfiles[i];
             var copy = preview.ProposedConfiguration.Profiles[library.Profiles.Length + i];
             text.AppendLine($"\nPROFILE: {profile.Name}\nSaved name: {copy.Name}");
@@ -37,6 +42,7 @@ internal static class ProfileTransferFiles
                 text.AppendLine($"\n  Executable: {rule.ExecutablePath}\n  Action: {rule.Action}\n  Priority: {rule.Priority?.ToString() ?? "Unchanged"}");
                 text.AppendLine($"  Arguments: {rule.Arguments}\n  Working directory: {rule.WorkingDirectory ?? "Default"}");
                 var availability = await discovery.SelectFileAsync(rule.ExecutablePath, token);
+                token.ThrowIfCancellationRequested();
                 if (availability.Result.Outcome != OperationOutcome.Succeeded)
                     text.AppendLine("  WARNING: " + availability.Result.Reason);
                 if (rule.WorkingDirectory is { } directory && !Directory.Exists(directory))

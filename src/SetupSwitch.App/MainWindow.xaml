@@ -193,6 +193,8 @@
    </Grid>
    <Border Grid.Row="2" Background="#202D43" CornerRadius="8" Padding="14,10" Margin="0,16,0,0"><StackPanel>
     <ProgressBar Height="3" IsIndeterminate="True" Visibility="{Binding IsWorking, Converter={StaticResource BoolVisibility}}" Margin="0,0,0,8"/>
+    <Button Content="Cancel import checks" Command="{Binding CancelImportCommand}" HorizontalAlignment="Right" Margin="0,0,0,8"
+            Visibility="{Binding PreparingImport, Converter={StaticResource BoolVisibility}}"/>
     <ScrollViewer MaxHeight="80" VerticalScrollBarVisibility="Auto"><TextBlock Text="{Binding Message}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></ScrollViewer>
    </StackPanel></Border>
   </Grid>

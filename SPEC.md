@@ -14,6 +14,8 @@ Adopt the conversation's proposed defaults: Windows 11, C#, .NET, WPF, MVVM, Win
 
 The detailed matching, timeout, validation and recovery policies below are documentation defaults that resolve unspecified edge cases, not additional user-confirmed feature requests.
 
+Maintainer decision (2026-12-02): provide a conventional double-click Windows installer for nontechnical users. Use standard Inno Setup packaging of the self-contained x64 application, installed per user without administrator access, with a Start menu entry and optional desktop shortcut. Installation must not enable startup or activate profiles. Require explicit application exit before update/uninstall; never force termination. Preserve profiles on uninstall and remove a startup value only when it points exactly to the installation being removed. A bespoke installer framework and automatic updater remain excluded.
+
 ## 2. Scope and interface
 
 - Create, edit, duplicate and delete arbitrary profiles; no hardcoded Gaming/Entertainment/Development behavior.

@@ -7,6 +7,40 @@ namespace SetupSwitch.Tests;
 [Trait("Category", "Unit")]
 public sealed class DesktopViewModelTests
 {
+    [Fact]
+    public async Task CancellingImportChecksRejectsLateAvailabilityAndAllowsRetry()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Store.SaveAsync(Configuration.Empty);
+        await fixture.Model.InitializeAsync();
+        var profile = Profile.Create("Import") with { Rules = [new(@"C:\Tools\editor.exe", ActivationAction.Launch)] };
+        fixture.Dialogs.File = System.IO.Path.Combine(fixture.Root, "import.json");
+        await File.WriteAllBytesAsync(fixture.Dialogs.File, ProfileTransfer.Export([profile]));
+        fixture.Catalog.PendingFile = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var import = fixture.Model.ImportCommand.ExecuteAsync();
+        await fixture.Catalog.FileEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(fixture.Model.PreparingImport);
+        Assert.False(fixture.Model.CanActivateSavedProfile);
+        // The source file is no longer locked while availability checks are in progress.
+        using (var file = File.Open(fixture.Dialogs.File, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+        await fixture.Model.CancelImportCommand.ExecuteAsync();
+        Assert.False(fixture.Model.CancelImportCommand.CanExecute(null));
+        fixture.Catalog.PendingFile.SetResult(new("Late result", @"C:\Tools\editor.exe", "", null,
+            new(OperationOutcome.Succeeded, "Discover", "Fixture", "Found")));
+        await import;
+        Assert.Null(fixture.Dialogs.Review);
+        Assert.Empty(fixture.Model.Profiles);
+        Assert.Empty((await fixture.Store.LoadAsync()).Configuration!.Profiles);
+        Assert.Empty(fixture.Rig.Calls);
+        Assert.False(fixture.Model.PreparingImport);
+        Assert.False(fixture.Model.IsWorking);
+        Assert.Contains("cancelled", fixture.Model.Message);
+        fixture.Catalog.PendingFile = null;
+        await fixture.Model.ImportCommand.ExecuteAsync();
+        Assert.Single(fixture.Model.Profiles);
+        Assert.NotNull(fixture.Dialogs.Review);
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
@@ -560,12 +594,18 @@ public sealed class DesktopViewModelTests
     }
     private sealed class Catalog : IApplicationDiscovery
     {
+        public TaskCompletionSource<ApplicationCandidate>? PendingFile { get; set; }
+        public TaskCompletionSource<bool> FileEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Running { get; private set; }
         public int Installed { get; private set; }
         public TaskCompletionSource<ApplicationDiscoveryResult>? Pending { get; set; }
         public Task<ApplicationDiscoveryResult> RunningAsync(CancellationToken token) { Running++; return Pending?.Task ?? Task.FromResult(new ApplicationDiscoveryResult([Candidate(@"C:\Apps\sample.exe")], [])); }
         public Task<ApplicationDiscoveryResult> InstalledAsync(CancellationToken token) { Installed++; return Task.FromResult(new ApplicationDiscoveryResult([Candidate(@"C:\Apps\sample.exe")], [])); }
-        public Task<ApplicationCandidate> SelectFileAsync(string path, CancellationToken token) => Task.FromResult(Candidate(path));
+        public Task<ApplicationCandidate> SelectFileAsync(string path, CancellationToken token)
+        {
+            FileEntered.TrySetResult(true);
+            return PendingFile?.Task ?? Task.FromResult(Candidate(path));
+        }
         private static ApplicationCandidate Candidate(string path) => new("Fixture", path, "", null, new(OperationOutcome.Succeeded, "Discover", path, "Found"));
     }
 }

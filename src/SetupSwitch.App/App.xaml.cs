@@ -10,6 +10,7 @@ namespace SetupSwitch.App;
 public partial class App : Application
 {
     private SingleInstance? instance;
+    private Mutex? installerMarker;
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -22,6 +23,9 @@ public partial class App : Application
                 Shutdown();
                 return;
             }
+            // A plain session-local marker is readable by the installer, unlike .NET's
+            // user-scoped single-instance name. No ownership or application actions attach to it.
+            installerMarker = new Mutex(false, @"Local\SetupSwitch.Installer.v1");
         }
         catch (Exception ex)
         {
@@ -55,6 +59,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         instance?.Dispose();
+        installerMarker?.Dispose();
         base.OnExit(e);
     }
 }
