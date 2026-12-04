@@ -50,8 +50,8 @@ public sealed class GracefulCloseStage(IProcesses processes, IOperationClock clo
                 continue;
             }
             var request = await processes.RequestCloseAsync(target, Allowed, cancellationToken).ConfigureAwait(false);
-            results.Add(request);
             if (request.Outcome == OperationOutcome.Succeeded) pending.Add(target);
+            else results.Add(request);
         }
         while (pending.Count != 0 && clock.Elapsed < deadline)
         {
@@ -77,6 +77,11 @@ public sealed class GracefulCloseStage(IProcesses processes, IOperationClock clo
         }
         foreach (var target in pending)
             results.Add(new(OperationOutcome.Warning, "Close", target.ExecutablePath, "Request sent; still running at the shared deadline. No further close request was sent."));
-        return results.ToImmutable();
+        // Multi-process applications can report the same outcome for many identities.
+        // Keep different outcomes separate, but avoid presenting identical rows as retries.
+        return results.Where(result => result.Action != "Close").Concat(
+            results.Where(result => result.Action == "Close").GroupBy(result => result).Select(group => group.Count() > 1
+            ? group.Key with { Reason = $"{group.Count()} matching processes: {group.Key.Reason} Each process was checked once during this activation." }
+            : group.Key)).ToImmutableArray();
     }
 }

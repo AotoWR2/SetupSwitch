@@ -13,3 +13,9 @@ jobs:
       - run: dotnet restore SetupSwitch.sln
       - run: dotnet build SetupSwitch.sln --no-restore
       - run: dotnet test SetupSwitch.sln --no-build
+      - name: Validate self-contained release candidate
+        shell: pwsh
+        run: ./tools/Publish-Candidate.ps1
+      - name: Check release validation rejects broken packages
+        shell: pwsh
+        run: ./tools/Test-Candidate.Tests.ps1

@@ -6,13 +6,35 @@ Phase 1 provides immutable configuration models, service-level profile CRUD, sha
 
 ## Install without a terminal
 
+The **Profiles** tab combines the profile overview and editor. Select a card and choose **Edit profile**, or create a new profile. From six profiles onward the overview uses two columns; drag cards to change their saved order. The session summary is compact, and Activate/Deactivate are shown only in the profile area.
+
+While editing, switch freely between profiles: each keeps its own unsaved draft, marked **Unsaved** in the sidebar. **Save profile** saves only the current draft and stays in the editor. **Save all profiles** saves all changed/new drafts together and returns to the overview; errors retain every draft. **Back to profiles**, tab departure, Reload and explicit Exit warn before discarding unsaved changes. Closing the window normally only hides it to the tray and retains drafts. Unsaved drafts are in memory and do not survive a crash. Saving profile changes does not reactivate an active profile.
+
 The preview installer is **SetupSwitch-0.1.0-preview-win-x64-Setup.exe**. Double-click it, follow the wizard, then open **SetupSwitch** from the Start menu. An optional desktop shortcut is offered. No .NET download, command line or administrator access is required on Windows 11 x64. Startup stays off unless you enable it in the app.
 
 Use **Exit SetupSwitch** before updating or uninstalling; closing its window only hides it. Uninstall through Windows Settings → Apps → Installed apps. Your profiles are kept for a later reinstall. The uninstaller removes a startup entry only if it points to this installation.
 
 The installer is currently a local, unsigned preview under `artifacts/installer`, not a published download. Windows may show an unknown-publisher/reputation warning; code signing and release acceptance remain pending. A public download can be added when a release is explicitly approved. Installer install/update/uninstall flows still require manual verification.
 
+## Optional TV/display activation
+
+In **Settings → Automatic display activation**, use **Add mapping**. Every row has three columns: **Current active profile → Activate profile → If this monitor connects**. Select a saved source profile, the target profile and a known monitor/TV, then **Save settings**. Use **Refresh connected displays** while a new display is connected to add it to the monitor list. The mappings stay local to this PC and are excluded from profile import/export.
+
+The source dropdown also offers **Every other active profile** and **No profile active**. A specific source-profile mapping always wins for that monitor, even when the fallback row is listed first. Every other active profile does not include the inactive state; add a separate No profile active row if wanted. Each monitor may have its own mappings, one remaining-profile fallback and one inactive-state target. Duplicate condition/monitor pairs are rejected. Existing fallback rules are displayed as two rows where needed to retain their previous active/inactive behavior.
+
+For an HDMI switch, add rows for both the TV and your usual monitor. For example, Idle → Entertainment TV → TV, Steam Gaming → Steam TV Gaming → TV, Every other active profile → Entertainment TV → TV, and Every other active profile → Idle → Desk monitor. Up to 32 monitors and 100 specific-profile mappings per monitor are supported. Simultaneous arrivals requesting the same target activate it once; conflicting targets produce no activation and an Activity warning. Remove unwanted rows with **Remove selected mapping**; remove all rows and save to disable automation.
+
+SetupSwitch remembers detected displays locally in `display-history.json` beside your configuration. Devices remain selectable after disconnecting or restarting; the list marks them Connected, Not connected, or Connection not checked. Startup and Windows display-change notifications refresh the history even with automation off; **Refresh connected displays** checks it manually. History contains only device paths and display names, is excluded from profile exports, and never enables a rule. Up to 256 identities are retained without evicting old entries; a full or unreadable history produces a visible message. A corrupt file is preserved, and current discovery still works. Very short connections and devices connected only while SetupSwitch is closed may not be recorded.
+
+After saving, leave the current connection stable for a few seconds. Switch away, wait a few seconds, then reconnect the TV: the saved profile is requested once after a stable arrival. Its configured application, power and priority actions can run, including graceful closing only when both existing closing permissions allow it. Starting the app, saving the rule, or waking the PC establishes a baseline without activating it. Disconnecting does nothing, and an already active target profile is not reapplied. Remove the corresponding mapping rows and save to stop watching that display.
+
+If the app is busy when the connection settles, that activation is skipped rather than queued. Missing/ambiguous identities or read failures suppress activation; after recovery, a fresh stable disconnect/reconnect is required. Changing the cable port or graphics hardware can change the Windows device identity: refresh and reselect the display if needed. The native reader recognized the Samsung monitor and TCL television; the full automatic HDMI-switch flow still needs manual acceptance.
+
+The new optional `settings.displayRule` field defaults to off when reading older configuration files. Older SetupSwitch builds may reject configuration saved by this version; preserve a backup before downgrading.
+
 ## Developer build and test
+
+Application rules also offer **Screen · Launch**: choose **Unchanged** or a known monitor/TV. Save the profile, then activate it with Action set to Launch. The screen preference applies once to a newly started application's single normal window. An already-running application is neither duplicated nor moved. Disconnected screens, launcher handoffs, multiple windows and minimized/maximized/borderless windows leave placement unchanged and produce an Activity warning. The app may appear briefly on its default screen before moving or override the position later. Use Settings' display refresh to discover screens; imported monitor identities may need reselection on another PC. Display resolution and layout are not changed.
 
 Install the Windows x64 **.NET SDK 10.0.404**, pinned in global.json. A runtime alone is insufficient. From the repository root:
 
@@ -43,6 +65,8 @@ With the pinned SDK installed, run `./tools/Publish-Candidate.ps1` from PowerShe
 
 The script produces `artifacts/win-x64` with SetupSwitch.App.exe, the bundled .NET/Windows Desktop runtime, license notices and SHA256SUMS.txt. Keep the whole directory together; a separately installed .NET runtime is not required. Move an existing candidate elsewhere before rebuilding so stale files cannot enter the new package. Runtime pack restoration needs NuGet access. The build remains untrimmed and uses separate files for WPF compatibility and straightforward inspection.
 
+Publishing and installer compilation share `tools/Test-Candidate.ps1`: it verifies every payload hash, rejects extra files and test dependencies, checks required runtime/license files, and checks the x64 apphost and bundled framework configuration. Run `./tools/Test-Candidate.ps1` to recheck an existing candidate, or pass `-PayloadPath` for another directory. `./tools/Test-Candidate.Tests.ps1` checks rejection of malformed packages using tiny disposable fixtures. Windows CI runs candidate creation/validation and these rejection checks after the application tests. These checks do not launch or install the application and do not replace clean-machine acceptance. Checksums detect changes against the manifest; they do not authenticate a publisher.
+
 Launch SetupSwitch.App.exe normally, without administrator privileges. This is a local test candidate, not an approved release: real login/logout, hotkey, full desktop, performance and clean-machine checks remain pending in ROADMAP.md. Building it does not install startup entries or activate profiles. Nothing is uploaded or published.
 
 To wrap the candidate in the wizard installer, use Inno Setup **7.1.1** and run `./tools/Build-Installer.ps1 -Compiler 'C:/path/to/ISCC.exe'`. It checks the payload hashes before producing the Setup EXE and its SHA-256 file under `artifacts/installer`. Inno Setup is a build-only dependency with a permissive license; it is not required on users' computers. See [Inno Setup](https://jrsoftware.org/inno-setup/downloads) and its license for tool installation. This repository does not implement a custom installer engine or automatic updater.
@@ -71,7 +95,7 @@ try {
 }
 ~~~
 
-That test restores the original plan in finally, but OS termination can prevent cleanup. It has not been run as part of Phase 2 verification. See [Phase 2 evidence and limitations](docs/phase-2.md).
+These tests restore the original plan in finally, but OS termination can prevent cleanup. Direct round-trip and coordinator switch/reapply/unchanged/deactivate/Exit checks have passed locally; see ROADMAP.md for dated evidence. See [Phase 2 evidence and limitations](docs/phase-2.md).
 
 ## Configuration and recovery
 
@@ -118,7 +142,7 @@ try {
 }
 ~~~
 
-The fixture uses only its own message window and registrations, sends no keystrokes, and cleans up in finally. It has not yet been run. Real held-key and hidden-window checks remain pending. Existing F12 configurations must be backed up and explicitly repaired before loading; F12 is reserved by Windows for debugging.
+The fixture uses only its own message window and registrations, sends no keystrokes, and cleans up in finally. The native registration/conflict/cleanup check has passed locally; see ROADMAP.md. Real held-key and hidden-window checks remain pending. Existing F12 configurations must be backed up and explicitly repaired before loading; F12 is reserved by Windows for debugging.
 ## Windows startup
 
 Launch the installed SetupSwitch.App.exe, select a default profile in Settings, enable Start with Windows, and save. Login starts in the tray and applies the saved default once. Ordinary launches only open the window. Save with the checkbox cleared to disable startup.
@@ -139,6 +163,8 @@ Replace 1234 with the actual PID. The default is 30 seconds of warm-up followed 
 
 For a reproducible workload without applying real settings, build the solution in Release and run `./tools/Measure-SafeWorkload.ps1`. It uses the existing test helper, real WPF window and native process discovery with 20 test-owned profiles and 100 deliberately unmatched priority rules. All mutation adapters reject writes; startup/hotkeys are unassigned. The runner verifies the active rule count, hides the window, performs the default warm-up/five-minute measurement, signals graceful cleanup, then checks at least 150 scans and zero mutation attempts. It uses a fresh directory under `artifacts/performance-active` and never writes your real configuration. The workload cancels after eight minutes, but a blocked native call or cleanup dialog can still prevent exit; the runner reports that failure instead of terminating the process. Set DOTNET_ROOT as shown above when using the local SDK.
 
+Add `-DisplayMonitoring -OutputDirectory artifacts/performance-displays` to include real read-only Windows display discovery and 32 enabled, deliberately unmatched display rules. The runner additionally requires at least 150 display reads without discovery failures. The performance window starts transparent without activation and is hidden after initialization; no mouse/keyboard automation is used. This measures steady-state observation and local history, not actual HDMI switching, successful matched process mutations or every installed-app workload. Choose a new output directory for each run.
+
 This is a safe unmatched-rule test workload, not proof of performance while managing live targets or running the installed executable. Raw reports include the workload description and assembly hashes; keep those limitations alongside any measurements.
 
 ## Import and export
@@ -148,3 +174,9 @@ In Settings, choose **Import profiles…** and select a SetupSwitch profile expo
 While availability is being checked, the status area shows progress and **Cancel import checks**. Cancellation discards the pending import; a file check already in progress may need to finish before the app is ready for another import.
 
 **Export saved profiles…** writes all saved profiles to a separate JSON file, excluding local settings and unsaved edits. Paths and arguments may reveal personal data: inspect the file before sharing it. Import/export does not activate profiles. The native import picker, visible preview warnings and Cancel flow have desktop smoke coverage; full keyboard, confirmed import and export checks remain pending.
+
+## Isolated installer lifecycle checks
+
+After preparing artifacts/win-x64 with Publish-Candidate.ps1, run `./tools/Test-InstallerLifecycle.ps1 -Run` to opt in. This requires the pinned Inno Setup compiler and a Windows desktop session. It compiles a test variant with unique installer identity, installation directory, shortcut names, mutex and startup-value name. It installs, upgrades and uninstalls only that variant, temporarily writes only its test startup value, and never starts the installed application. Logs and results remain under a fresh artifacts/installer-lifecycle-* directory. Existing user profiles are checked for unchanged content.
+
+The fixture checks install files/shortcuts, mutex-based update/uninstall refusal and owned versus unrelated startup cleanup. It does not replace clean-machine, interactive installer, older-version upgrade or login/logout acceptance. An interrupted script can leave its test installation behind; use the test variant's uninstaller recorded in its artifact directory, never the production installation's uninstaller.

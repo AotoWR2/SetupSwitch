@@ -8,6 +8,12 @@ public interface IExecutableLaunchAccess
     bool FileExists(string path);
     bool DirectoryExists(string path);
     void Start(string executablePath, string arguments, string workingDirectory);
+    Task<OperationResult> StartOnDisplayAsync(string executablePath, string arguments, string workingDirectory, string displayPath, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        Start(executablePath, arguments, workingDirectory);
+        return Task.FromResult(new OperationResult(OperationOutcome.Warning, "Launch", executablePath, "Process started; screen placement is unavailable."));
+    }
 }
 
 public sealed class WindowsApplicationLauncher(IProcesses processes, IExecutableLaunchAccess access) : IApplicationLauncher
@@ -29,7 +35,7 @@ public sealed class WindowsApplicationLauncher(IProcesses processes, IExecutable
             return new(OperationOutcome.Skipped, "Launch", path, "An exact-path process is already running.");
         if (!scan.IsComplete)
             return new(OperationOutcome.Warning, "Launch", path, "Duplicate check was incomplete; launch skipped.");
-        return await Task.Run(() =>
+        return await Task.Run(async () =>
         {
             try
             {
@@ -39,6 +45,8 @@ public sealed class WindowsApplicationLauncher(IProcesses processes, IExecutable
                 if (!access.FileExists(path) || !access.DirectoryExists(workingDirectory))
                     return new OperationResult(OperationOutcome.Warning, "Launch", path, "Executable or working directory is unavailable.");
                 cancellationToken.ThrowIfCancellationRequested();
+                if (rule.TargetDisplayPath is { } displayPath)
+                    return await access.StartOnDisplayAsync(path, rule.Arguments, workingDirectory, displayPath, cancellationToken).ConfigureAwait(false);
                 access.Start(path, rule.Arguments, workingDirectory);
                 return new OperationResult(OperationOutcome.Succeeded, "Launch", path, "Process started; application readiness is not guaranteed.");
             }
@@ -51,6 +59,8 @@ internal sealed class NativeExecutableLaunchAccess : IExecutableLaunchAccess
 {
     public bool FileExists(string path) => File.Exists(path);
     public bool DirectoryExists(string path) => Directory.Exists(path);
+    public Task<OperationResult> StartOnDisplayAsync(string executablePath, string arguments, string workingDirectory, string displayPath, CancellationToken token) =>
+        WindowLaunchPlacement.StartAsync(executablePath, arguments, workingDirectory, displayPath, token);
     public void Start(string executablePath, string arguments, string workingDirectory)
     {
         // Arguments is the literal Windows command-line tail for this exact executable.

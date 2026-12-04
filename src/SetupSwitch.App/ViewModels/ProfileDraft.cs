@@ -7,12 +7,24 @@ namespace SetupSwitch.App.ViewModels;
 public sealed record PowerOption(Guid? Id, string Name) { public override string ToString() => Name; }
 public sealed record PriorityOption(ProcessPriority? Value, string Name) { public override string ToString() => Name; }
 public sealed record IconOption(string Id, string Glyph, string Name) { public override string ToString() => Name; }
-public sealed record ProfileRow(Profile Profile)
+public sealed class ProfileRow(Profile profile) : ObservableObject
 {
-    public string Name => Profile.Name;
+    public Profile Profile { get; } = profile;
+    private ProfileDraft? draft;
+    private bool isNew;
+    public string Name => draft?.Name ?? Profile.Name;
     public string Accent => Profile.AccentColor;
     public string Glyph => ProfileDraft.Icons.FirstOrDefault(i => i.Id == Profile.IconId)?.Glyph ?? "\uE80F";
-    public string Summary => $"{Profile.Rules.Length} application rules";
+    public string Summary => (isNew || draft?.IsDirty == true ? "Unsaved · " : "") + $"{draft?.Rules.Count ?? Profile.Rules.Length} application rules";
+    public void AttachDraft(ProfileDraft? value, bool newProfile = false)
+    {
+        if (draft is not null) draft.PropertyChanged -= OnDraftChanged;
+        draft = value; isNew = newProfile;
+        if (draft is not null) draft.PropertyChanged += OnDraftChanged;
+        Notify(nameof(Name)); Notify(nameof(Summary));
+    }
+    private void OnDraftChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    { Notify(nameof(Name)); Notify(nameof(Summary)); }
     public override string ToString() => Name;
 }
 
@@ -21,14 +33,16 @@ public sealed class RuleDraft : ObservableObject
     private string path, arguments, directory;
     private ActivationAction action;
     private ProcessPriority? priority;
+    private string? targetDisplayPath;
     public RuleDraft(ApplicationRule rule)
-    { path = rule.ExecutablePath; arguments = rule.Arguments; directory = rule.WorkingDirectory ?? ""; action = rule.Action; priority = rule.Priority; }
+    { path = rule.ExecutablePath; arguments = rule.Arguments; directory = rule.WorkingDirectory ?? ""; action = rule.Action; priority = rule.Priority; targetDisplayPath = rule.TargetDisplayPath; }
     public string ExecutablePath { get => path; set => Set(ref path, value); }
     public string Arguments { get => arguments; set => Set(ref arguments, value); }
     public string WorkingDirectory { get => directory; set => Set(ref directory, value); }
     public ActivationAction Action { get => action; set => Set(ref action, value); }
     public ProcessPriority? Priority { get => priority; set => Set(ref priority, value); }
-    public ApplicationRule ToRule() => new(path, action, arguments, string.IsNullOrWhiteSpace(directory) ? null : directory, priority);
+    public string? TargetDisplayPath { get => targetDisplayPath; set => Set(ref targetDisplayPath, value); }
+    public ApplicationRule ToRule() => new(path, action, arguments, string.IsNullOrWhiteSpace(directory) ? null : directory, priority) { TargetDisplayPath = targetDisplayPath };
 }
 
 public sealed class ProfileDraft : ObservableObject

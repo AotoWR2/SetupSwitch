@@ -8,6 +8,13 @@ public sealed class DesktopLifecycleTests
 {
     [WindowsIntegrationFact]
     public async Task ExplicitWindowExitAfterCompletedCleanupClosesWithoutASecondClosingEventFailure()
+        => await RunHelperAsync("performance");
+
+    [WindowsIntegrationFact]
+    public async Task ApplicationRowsAllowEditingPriorityActionAndRemovingAnAccidentalRule()
+        => await RunHelperAsync("editor-check");
+
+    private static async Task RunHelperAsync(string mode)
     {
         var root = Path.Combine(Path.GetTempPath(), "SetupSwitch.ExitTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -16,7 +23,7 @@ public sealed class DesktopLifecycleTests
             UseShellExecute = false, CreateNoWindow = true
         };
         start.Environment["SETUPSWITCH_PERFORMANCE_TESTS"] = "1";
-        foreach (var argument in new[] { "--setupswitch-test-helper", root, "performance" })
+        foreach (var argument in new[] { "--setupswitch-test-helper", root, mode })
             start.ArgumentList.Add(argument);
         using var helper = Process.Start(start)!;
         try

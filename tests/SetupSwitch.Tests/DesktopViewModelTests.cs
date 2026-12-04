@@ -7,6 +7,389 @@ namespace SetupSwitch.Tests;
 [Trait("Category", "Unit")]
 public sealed class DesktopViewModelTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SaveAllRollsBackReservedShortcutsOnConflictOrWriteFailure(bool writeFailure)
+    {
+        await using var fixture = new Fixture();
+        var a = Profile.Create("A") with { Hotkey = "Ctrl+Alt+A" };
+        var b = Profile.Create("B") with { Hotkey = "Ctrl+Alt+B" };
+        await fixture.Store.SaveAsync(Configuration.Empty with { Profiles = [a, b] });
+        await fixture.Model.InitializeAsync(); await fixture.Model.EditCommand.ExecuteAsync();
+        var originalBindings = fixture.Hotkeys.Registered.OrderBy(p => p.Key).ToArray();
+        fixture.Model.Draft!.Hotkey = "Ctrl+Alt+C";
+        fixture.Model.SelectedProfile = fixture.Model.Profiles[1];
+        fixture.Model.Draft!.Hotkey = "Ctrl+Alt+D";
+        if (writeFailure) fixture.Commit.Fail = true;
+        else fixture.Hotkeys.Conflicts.Add("ALT+CTRL+D");
+        await fixture.Model.SaveAllCommand.ExecuteAsync();
+        Assert.Equal(originalBindings, fixture.Hotkeys.Registered.OrderBy(p => p.Key).ToArray());
+        Assert.True(fixture.Model.HasUnsavedProfiles);
+        Assert.Equal("Profiles", fixture.Model.Page);
+        var saved = (await fixture.Store.LoadAsync()).Configuration!;
+        Assert.Equal(a.Hotkey, saved.Profiles[0].Hotkey);
+        Assert.Equal(b.Hotkey, saved.Profiles[1].Hotkey);
+        Assert.Empty(fixture.Rig.Calls);
+    }
+
+    [Fact]
+    public async Task MultipleDraftsSurviveSelectionAndSingleSaveUntilSaveAllReturnsToOverview()
+    {
+        await using var fixture = new Fixture();
+        var a = Profile.Create("A"); var b = Profile.Create("B");
+        await fixture.Store.SaveAsync(Configuration.Empty with { Profiles = [a, b] });
+        await fixture.Model.InitializeAsync();
+        await fixture.Model.EditCommand.ExecuteAsync();
+        fixture.Model.Draft!.Name = "A edited";
+        var firstDraft = fixture.Model.Draft;
+        fixture.Model.SelectedProfile = fixture.Model.Profiles[1];
+        fixture.Model.Draft!.Name = "B edited";
+        fixture.Model.SelectedProfile = fixture.Model.Profiles[0];
+        Assert.Same(firstDraft, fixture.Model.Draft);
+        await fixture.Model.SaveCommand.ExecuteAsync();
+        Assert.Equal("Profiles", fixture.Model.Page);
+        var saved = (await fixture.Store.LoadAsync()).Configuration!;
+        Assert.Equal("A edited", saved.Profiles[0].Name);
+        Assert.Equal("B", saved.Profiles[1].Name);
+        fixture.Model.SelectedProfile = fixture.Model.Profiles[1];
+        Assert.Equal("B edited", fixture.Model.Draft!.Name);
+        Assert.True(fixture.Model.HasUnsavedProfiles);
+        await fixture.Model.SaveAllCommand.ExecuteAsync();
+        Assert.Equal("Overview", fixture.Model.Page);
+        Assert.False(fixture.Model.HasUnsavedProfiles);
+        Assert.Equal("B edited", (await fixture.Store.LoadAsync()).Configuration!.Profiles[1].Name);
+        Assert.Empty(fixture.Rig.Calls);
+    }
+
+    [Theory]
+    [InlineData("write")]
+    [InlineData("validation")]
+    public async Task SaveAllFailurePreservesEveryDraftAndPreviousFile(string failure)
+    {
+        await using var fixture = new Fixture();
+        var a = Profile.Create("A"); var b = Profile.Create("B");
+        await fixture.Store.SaveAsync(Configuration.Empty with { Profiles = [a, b] });
+        var bytes = await File.ReadAllBytesAsync(fixture.Path);
+        await fixture.Model.InitializeAsync(); await fixture.Model.EditCommand.ExecuteAsync();
+        fixture.Model.Draft!.Name = "A edited";
+        fixture.Model.SelectedProfile = fixture.Model.Profiles[1];
+        fixture.Model.Draft!.Name = failure == "validation" ? "" : "B edited";
+        fixture.Commit.Fail = failure == "write";
+        await fixture.Model.SaveAllCommand.ExecuteAsync();
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(fixture.Path));
+        Assert.Equal("Profiles", fixture.Model.Page);
+        Assert.True(fixture.Model.HasUnsavedProfiles);
+        fixture.Model.SelectedProfile = fixture.Model.Profiles[0];
+        Assert.Equal("A edited", fixture.Model.Draft!.Name);
+        Assert.Empty(fixture.Rig.Calls);
+    }
+
+    [Fact]
+    public async Task TabDepartureWarnsForHiddenDraftAndReorderPersistsWithoutApplyingProfiles()
+    {
+        await using var fixture = new Fixture();
+        var a = Profile.Create("A"); var b = Profile.Create("B");
+        await fixture.Store.SaveAsync(Configuration.Empty with { Profiles = [a, b] });
+        await fixture.Model.InitializeAsync(); await fixture.Model.EditCommand.ExecuteAsync();
+        fixture.Model.Draft!.Name = "Unsaved A";
+        fixture.Model.SelectedProfile = fixture.Model.Profiles[1];
+        fixture.Dialogs.ConfirmResult = false;
+        await fixture.Model.SettingsCommand.ExecuteAsync();
+        Assert.Equal("Profiles", fixture.Model.Page);
+        Assert.False(fixture.Model.ConfirmDiscardAll());
+        fixture.Dialogs.ConfirmResult = true;
+        await fixture.Model.SettingsCommand.ExecuteAsync();
+        Assert.False(fixture.Model.ShowProfileActions);
+        Assert.False(fixture.Model.HasUnsavedProfiles);
+        await fixture.Model.ProfilesCommand.ExecuteAsync();
+        Assert.True(fixture.Model.ShowProfileActions);
+        await fixture.Model.MoveProfileAsync(b.Id, a.Id);
+        Assert.Equal(b.Id, (await fixture.Store.LoadAsync()).Configuration!.Profiles[0].Id);
+        Assert.Empty(fixture.Rig.Calls);
+    }
+
+    [Fact]
+    public async Task FallbackFirstStillDefersToSpecificRowsAndInactiveIsSeparatePerMonitor()
+    {
+        await using var fixture = new Fixture();
+        var profiles = Enumerable.Range(1, 5).Select(i => Profile.Create("Profile " + i)).ToArray();
+        await fixture.Store.SaveAsync(Configuration.Empty with { Profiles = [.. profiles] });
+        await fixture.Model.InitializeAsync();
+        await Add(DisplayMappingDraft.Other, profiles[2].Id, TvPath); // Deliberately first.
+        await Add(profiles[0].Id.ToString(), profiles[3].Id, TvPath);
+        await Add(profiles[1].Id.ToString(), profiles[4].Id, TvPath);
+        await Add(DisplayMappingDraft.Inactive, profiles[0].Id, TvPath);
+        await Add(DisplayMappingDraft.Other, profiles[1].Id, @"\\?\DISPLAY#DESK");
+        await fixture.Model.SaveSettingsCommand.ExecuteAsync();
+        var rules = (await fixture.Store.LoadAsync()).Configuration!.Settings.GetDisplayRules();
+        Assert.Equal(2, rules.Length);
+        Assert.Equal(profiles[3].Id, rules[0].Resolve(profiles[0].Id));
+        Assert.Equal(profiles[4].Id, rules[0].Resolve(profiles[1].Id));
+        Assert.Equal(profiles[2].Id, rules[0].Resolve(profiles[4].Id));
+        Assert.Equal(profiles[0].Id, rules[0].Resolve(null));
+        Assert.Equal(profiles[1].Id, rules[1].Resolve(profiles[0].Id));
+        Assert.Null(rules[1].Resolve(null));
+        await fixture.Model.InitializeAsync();
+        Assert.Equal(5, fixture.Model.DisplayMappings.Count);
+        Assert.False(fixture.Model.HasUnsavedSettings);
+        Assert.Empty(fixture.Rig.Calls);
+        async Task Add(string source, Guid target, string device)
+        {
+            await fixture.Model.AddDisplayMappingCommand.ExecuteAsync();
+            var row = fixture.Model.SelectedDisplayMapping!;
+            row.SourceKey = source; row.TargetProfileId = target; row.DevicePath = device;
+        }
+    }
+
+    [Fact]
+    public async Task LegacyFallbackBecomesSeparateOtherAndInactiveRowsWithoutImmediateWrites()
+    {
+        await using var fixture = new Fixture();
+        var profile = Profile.Create("TV");
+        await fixture.Store.SaveAsync(Configuration.Empty with { Profiles = [profile], Settings = new(DisplayRule: new(TvPath, profile.Id)) });
+        var before = await File.ReadAllBytesAsync(fixture.Path);
+        await fixture.Model.InitializeAsync();
+        Assert.Equal(2, fixture.Model.DisplayMappings.Count);
+        Assert.Contains(fixture.Model.DisplayMappings, m => m.SourceKey == DisplayMappingDraft.Other);
+        Assert.Contains(fixture.Model.DisplayMappings, m => m.SourceKey == DisplayMappingDraft.Inactive);
+        Assert.Equal(before, await File.ReadAllBytesAsync(fixture.Path));
+        Assert.False(fixture.Model.HasUnsavedSettings);
+        await fixture.Model.SaveSettingsCommand.ExecuteAsync();
+        var rule = (await fixture.Store.LoadAsync()).Configuration!.Settings.DisplayRule!;
+        Assert.False(rule.FallbackIncludesInactive);
+        Assert.Equal(profile.Id, rule.Resolve(null));
+        Assert.Equal(profile.Id, rule.Resolve(Guid.NewGuid()));
+        Assert.Empty(fixture.Rig.Calls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeletingProfileCleansAllDisplayRowsOnlyAfterSuccessfulSave(bool failSave)
+    {
+        await using var fixture = new Fixture();
+        var removed = Profile.Create("Removed"); var source = Profile.Create("Source"); var target = Profile.Create("Target");
+        await fixture.Store.SaveAsync(Configuration.Empty with { Profiles = [removed, source, target],
+            Settings = new(DisplayRule: new(TvPath, removed.Id) { Mappings = [new(removed.Id, source.Id), new(source.Id, target.Id)] }) });
+        await fixture.Model.InitializeAsync();
+        var fallback = fixture.Model.DisplayMappings.Single(m => m.SourceKey == DisplayMappingDraft.Other);
+        fallback.TargetProfileId = target.Id; // Preserve this unrelated unsaved edit.
+        fixture.Commit.Fail = failSave;
+        await fixture.Model.DeleteCommand.ExecuteAsync();
+        Assert.Equal(failSave ? 3 : 2, (await fixture.Store.LoadAsync()).Configuration!.Profiles.Length);
+        Assert.Contains(fallback, fixture.Model.DisplayMappings);
+        Assert.Equal(target.Id, fallback.TargetProfileId);
+        Assert.Equal(failSave ? 4 : 2, fixture.Model.DisplayMappings.Count);
+        Assert.Empty(fixture.Rig.Calls);
+    }
+
+    [Fact]
+    public async Task FlatDisplayMappingsSaveMultipleMonitorsAndRejectDuplicates()
+    {
+        await using var fixture = new Fixture();
+        var first = Profile.Create("TV"); var second = Profile.Create("Desk");
+        await fixture.Store.SaveAsync(Configuration.Empty with { Profiles = [first, second] });
+        await fixture.Model.InitializeAsync();
+        await fixture.Model.AddDisplayMappingCommand.ExecuteAsync();
+        var tv = fixture.Model.SelectedDisplayMapping!;
+        tv.SourceKey = DisplayMappingDraft.Other; tv.TargetProfileId = first.Id; tv.DevicePath = TvPath;
+        await fixture.Model.AddDisplayMappingCommand.ExecuteAsync();
+        var desk = fixture.Model.SelectedDisplayMapping!;
+        desk.SourceKey = DisplayMappingDraft.Inactive; desk.TargetProfileId = second.Id; desk.DevicePath = @"\\?\DISPLAY#DELL#fixture";
+        await fixture.Model.SaveSettingsCommand.ExecuteAsync();
+        Assert.Equal(2, (await fixture.Store.LoadAsync()).Configuration!.Settings.GetDisplayRules().Length);
+        Assert.False(fixture.Model.HasUnsavedSettings);
+        await fixture.Model.InitializeAsync();
+        Assert.Equal(2, fixture.Model.DisplayMappings.Count);
+        var duplicate = fixture.Model.DisplayMappings[1];
+        duplicate.DevicePath = TvPath; duplicate.SourceKey = DisplayMappingDraft.Other;
+        await fixture.Model.SaveSettingsCommand.ExecuteAsync();
+        Assert.Contains("Only one mapping", fixture.Model.Message);
+        Assert.Equal(2, (await fixture.Store.LoadAsync()).Configuration!.Settings.GetDisplayRules().Length);
+        fixture.Model.SelectedDisplayMapping = duplicate;
+        await fixture.Model.RemoveDisplayMappingCommand.ExecuteAsync();
+        await fixture.Model.SaveSettingsCommand.ExecuteAsync();
+        Assert.Single((await fixture.Store.LoadAsync()).Configuration!.Settings.GetDisplayRules());
+        Assert.Empty(fixture.Rig.Calls);
+    }
+
+    [Fact]
+    public async Task DisplayHistoryTracksDisconnectReconnectAndRestartWithoutActivatingProfiles()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Model.InitializeAsync();
+        fixture.Displays.Present = true;
+        await fixture.Model.CheckDisplayConnectionAsync(TimeSpan.Zero);
+        var tv = Assert.Single(fixture.Model.Displays);
+        Assert.True(tv.IsConnected);
+        await fixture.Model.AddDisplayMappingCommand.ExecuteAsync();
+        fixture.Model.SelectedDisplayMapping!.DevicePath = tv.DevicePath;
+        fixture.Displays.Fail = true;
+        await fixture.Model.RefreshDisplaysCommand.ExecuteAsync();
+        Assert.Null(Assert.Single(fixture.Model.Displays).IsConnected);
+        fixture.Displays.Fail = false;
+        fixture.Displays.Present = false;
+        fixture.Model.NotifyDisplayConnectionsChanged();
+        await fixture.Model.CheckDisplayConnectionAsync(TimeSpan.FromSeconds(2));
+        Assert.False(Assert.Single(fixture.Model.Displays).IsConnected);
+        Assert.Equal(tv.DevicePath, fixture.Model.SelectedDisplayMapping!.DevicePath);
+        await fixture.Model.InitializeAsync();
+        Assert.Null(Assert.Single(fixture.Model.Displays).IsConnected);
+        fixture.Displays.Present = true;
+        await fixture.Model.RefreshDisplaysCommand.ExecuteAsync();
+        Assert.True(Assert.Single(fixture.Model.Displays).IsConnected);
+        Assert.Equal(tv.DevicePath, Assert.Single(fixture.Model.Displays).DevicePath);
+        Assert.Null(fixture.Rig.Coordinator.Snapshot.ActiveProfile);
+        Assert.Empty(fixture.Rig.Calls);
+        Assert.Equal(0, fixture.Startup.Writes);
+    }
+
+    private const string TvPath = @"\\?\DISPLAY#TCL9653#fixture";
+
+    [Fact]
+    public async Task DisplayMappingUsesActiveProfileAtArrivalAndSavedMappingsOnly()
+    {
+        await using var fixture = new Fixture();
+        var idle = Profile.Create("Idle"); var gaming = Profile.Create("Gaming");
+        var tv = Profile.Create("Entertainment TV"); var tvGaming = Profile.Create("TV Gaming");
+        await fixture.Store.SaveAsync(Configuration.Empty with { Profiles = [idle, gaming, tv, tvGaming],
+            Settings = new(DisplayRule: new(TvPath, tv.Id) { Mappings = [new(idle.Id, tv.Id), new(gaming.Id, tvGaming.Id)] }) });
+        await fixture.Model.InitializeAsync();
+        Assert.False(fixture.Model.HasUnsavedSettings);
+        fixture.Model.DisplayMappings[1].TargetProfileId = tv.Id; // An unsaved draft must not change behavior.
+        Assert.True(fixture.Model.HasUnsavedSettings);
+        await fixture.Model.ActivateSavedProfileAsync(idle.Id);
+        await fixture.Model.CheckDisplayConnectionAsync(TimeSpan.Zero);
+        await fixture.Model.CheckDisplayConnectionAsync(TimeSpan.FromSeconds(2));
+        fixture.Displays.Present = true;
+        await fixture.Model.CheckDisplayConnectionAsync(TimeSpan.FromSeconds(3));
+        await fixture.Model.ActivateSavedProfileAsync(gaming.Id);
+        await fixture.Model.CheckDisplayConnectionAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(tvGaming.Id, fixture.Rig.Coordinator.Snapshot.ActiveProfile?.Id);
+        fixture.Model.DisplayMappings[1].SourceProfileId = idle.Id;
+        await fixture.Model.SaveSettingsCommand.ExecuteAsync();
+        Assert.Contains("Only one mapping", fixture.Model.Message);
+        Assert.Equal(gaming.Id, (await fixture.Store.LoadAsync()).Configuration!.Settings.DisplayRule!.Mappings[1].SourceProfileId);
+    }
+
+    [Fact]
+    public async Task DisplayRuleSavesWithoutActivationThenActivatesOnlyOnStableArrival()
+    {
+        await using var fixture = new Fixture();
+        var profile = Profile.Create("TV");
+        await fixture.Store.SaveAsync(Configuration.Empty with { Profiles = [profile] });
+        await fixture.Model.InitializeAsync();
+        await fixture.Model.AddDisplayMappingCommand.ExecuteAsync();
+        fixture.Model.SelectedDisplayMapping!.DevicePath = TvPath;
+        fixture.Model.SelectedDisplayMapping.SourceKey = DisplayMappingDraft.Inactive;
+        fixture.Model.SelectedDisplayMapping.TargetProfileId = profile.Id;
+        fixture.Commit.Fail = true;
+        await fixture.Model.SaveSettingsCommand.ExecuteAsync();
+        await fixture.Model.CheckDisplayConnectionAsync(TimeSpan.Zero);
+        Assert.Equal(1, fixture.Displays.Reads); // History discovery is read-only even with automation off.
+        Assert.Null(fixture.Rig.Coordinator.Snapshot.ActiveProfile);
+        fixture.Commit.Fail = false;
+        await fixture.Model.SaveSettingsCommand.ExecuteAsync();
+        Assert.Null(fixture.Rig.Coordinator.Snapshot.ActiveProfile);
+        Assert.Equal(profile.Id, (await fixture.Store.LoadAsync()).Configuration!.Settings.DisplayRule!.InactiveProfileId);
+        fixture.Displays.Present = true;
+        await Poll(0); await Poll(2); // Already connected on enable: no activation.
+        Assert.Null(fixture.Rig.Coordinator.Snapshot.ActiveProfile);
+        fixture.Displays.Present = false;
+        await Poll(3); await Poll(5);
+        fixture.Displays.Present = true;
+        await Poll(6); await Poll(8);
+        Assert.Equal(profile.Id, fixture.Rig.Coordinator.Snapshot.ActiveProfile?.Id);
+        await fixture.Model.DeactivateCommand.ExecuteAsync();
+        await Poll(9); await Poll(11);
+        Assert.Null(fixture.Rig.Coordinator.Snapshot.ActiveProfile); // Manual deactivation stays respected.
+        await fixture.Model.DeleteCommand.ExecuteAsync();
+        Assert.Null((await fixture.Store.LoadAsync()).Configuration!.Settings.DisplayRule);
+        Assert.Empty(fixture.Model.DisplayMappings);
+        Task Poll(int seconds) => fixture.Model.CheckDisplayConnectionAsync(TimeSpan.FromSeconds(seconds));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedManualDisplayRefreshRequiresFreshBaselineBeforeActivation(bool throws)
+    {
+        await using var fixture = new Fixture();
+        var profile = Profile.Create("TV");
+        await fixture.Store.SaveAsync(Configuration.Empty with { Profiles = [profile], Settings = new(DisplayRule: new(TvPath, profile.Id)) });
+        await fixture.Model.InitializeAsync();
+        await Poll(0); await Poll(2);
+        fixture.Displays.Present = true;
+        await Poll(3); // Arrival is settling when the manual read fails.
+        fixture.Displays.Fail = !throws;
+        if (throws)
+        {
+            fixture.Displays.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            fixture.Displays.Pending.SetException(new IOException("Fixture discovery failure"));
+        }
+        await fixture.Model.RefreshDisplaysCommand.ExecuteAsync();
+        fixture.Displays.Fail = false;
+        fixture.Displays.Pending = null;
+        await Poll(5); await Poll(7);
+        Assert.Null(fixture.Rig.Coordinator.Snapshot.ActiveProfile);
+        fixture.Displays.Present = false;
+        await Poll(8); await Poll(10);
+        fixture.Displays.Present = true;
+        await Poll(11); await Poll(13);
+        Assert.Equal(profile.Id, fixture.Rig.Coordinator.Snapshot.ActiveProfile?.Id);
+        Task Poll(int seconds) => fixture.Model.CheckDisplayConnectionAsync(TimeSpan.FromSeconds(seconds));
+    }
+
+    [Fact]
+    public async Task DisplayRuleRejectsLateReadAfterResetAndDoesNotReadAfterShutdown()
+    {
+        await using var fixture = new Fixture();
+        var profile = Profile.Create("TV");
+        await fixture.Store.SaveAsync(Configuration.Empty with { Profiles = [profile], Settings = new(DisplayRule: new(TvPath, profile.Id)) });
+        await fixture.Model.InitializeAsync();
+        await fixture.Model.CheckDisplayConnectionAsync(TimeSpan.Zero);
+        await fixture.Model.CheckDisplayConnectionAsync(TimeSpan.FromSeconds(2));
+        fixture.Displays.Present = true;
+        await fixture.Model.CheckDisplayConnectionAsync(TimeSpan.FromSeconds(3));
+        fixture.Displays.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var read = fixture.Model.CheckDisplayConnectionAsync(TimeSpan.FromSeconds(5));
+        fixture.Model.ResetDisplayTrigger();
+        fixture.Displays.Pending.SetResult(fixture.Displays.Snapshot);
+        await read;
+        fixture.Displays.Pending = null;
+        await fixture.Model.CheckDisplayConnectionAsync(TimeSpan.FromSeconds(6));
+        await fixture.Model.CheckDisplayConnectionAsync(TimeSpan.FromSeconds(8));
+        Assert.Null(fixture.Rig.Coordinator.Snapshot.ActiveProfile);
+        await fixture.Model.ShutdownAsync();
+        var count = fixture.Displays.Reads;
+        await fixture.Model.CheckDisplayConnectionAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(count, fixture.Displays.Reads);
+    }
+
+    [Fact]
+    public async Task RemovingAccidentalRuleAndEditingRemainingRulePersistsWithoutSystemActions()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Model.InitializeAsync();
+        await fixture.Model.NewCommand.ExecuteAsync();
+        await fixture.Model.AddRuleCommand.ExecuteAsync();
+        var kept = fixture.Model.SelectedRule!;
+        kept.ExecutablePath = @"C:\Apps\sample.exe";
+        kept.Action = ActivationAction.Launch;
+        kept.Priority = ProcessPriority.AboveNormal;
+        await fixture.Model.AddRuleCommand.ExecuteAsync();
+        Assert.True(fixture.Model.RemoveRuleCommand.CanExecute(null));
+        await fixture.Model.RemoveRuleCommand.ExecuteAsync();
+        Assert.Same(kept, Assert.Single(fixture.Model.Draft!.Rules));
+        Assert.False(fixture.Model.RemoveRuleCommand.CanExecute(null));
+        await fixture.Model.SaveCommand.ExecuteAsync();
+        var saved = Assert.Single(fixture.Model.SelectedProfile!.Profile.Rules);
+        Assert.Equal(ActivationAction.Launch, saved.Action);
+        Assert.Equal(ProcessPriority.AboveNormal, saved.Priority);
+        Assert.Empty(fixture.Rig.Calls);
+    }
+
     [Fact]
     public async Task CancellingImportChecksRejectsLateAvailabilityAndAllowsRetry()
     {
@@ -101,6 +484,41 @@ public sealed class DesktopViewModelTests
         Assert.Empty((await fixture.Store.LoadAsync()).Configuration!.Profiles);
         Assert.Empty(fixture.Rig.Calls);
         Assert.Contains("rejected", fixture.Model.Message);
+    }
+
+    [Fact]
+    public async Task RecoveryAllowsBackupExportWithoutOverwritingRecoveryFilesOrEnablingActions()
+    {
+        await using var fixture = new Fixture();
+        var saved = Configuration.Empty with { Profiles = [Profile.Create("Backup profile")] };
+        await fixture.Store.SaveAsync(saved);
+        await fixture.Store.SaveAsync(saved);
+        await File.WriteAllTextAsync(fixture.Path, "damaged configuration");
+        var backup = await File.ReadAllBytesAsync(fixture.Path + ".bak");
+        await fixture.Model.InitializeAsync();
+        Assert.True(fixture.Model.RecoveryRequired);
+        Assert.Equal(fixture.Path, fixture.Model.DataPath);
+        Assert.False(fixture.Model.ImportCommand.CanExecute(null));
+        Assert.False(fixture.Model.SaveCommand.CanExecute(null));
+        Assert.False(fixture.Model.ActivateCommand.CanExecute(null));
+        Assert.True(fixture.Model.ExportCommand.CanExecute(null));
+        foreach (var protectedPath in new[] { fixture.Path, fixture.Path + ".bak" })
+        {
+            fixture.Dialogs.File = protectedPath;
+            await fixture.Model.ExportCommand.ExecuteAsync();
+            Assert.Contains("separate", fixture.Model.Message);
+        }
+        fixture.Dialogs.File = System.IO.Path.Combine(fixture.Root, "recovered-profiles.json");
+        await fixture.Model.ExportCommand.ExecuteAsync();
+        Assert.Contains("valid backup", fixture.Dialogs.LastConfirmation);
+        Assert.Equal("Backup profile", Assert.Single(ProfileTransfer.Parse(await File.ReadAllBytesAsync(fixture.Dialogs.File)).Profiles).Name);
+        Assert.Equal("damaged configuration", await File.ReadAllTextAsync(fixture.Path));
+        Assert.Equal(backup, await File.ReadAllBytesAsync(fixture.Path + ".bak"));
+        Assert.True(fixture.Model.RecoveryRequired);
+        Assert.Contains("recovery is still required", fixture.Model.Message);
+        Assert.Empty(fixture.Rig.Calls);
+        Assert.Equal(0, fixture.Startup.Writes);
+        Assert.Empty(fixture.Hotkeys.Registered);
     }
 
     [Fact]
@@ -319,7 +737,8 @@ public sealed class DesktopViewModelTests
         await fixture.Model.NewCommand.ExecuteAsync();
         fixture.Model.Draft!.Name = "";
         await fixture.Model.SaveCommand.ExecuteAsync();
-        Assert.Empty(fixture.Model.Profiles);
+        Assert.Single(fixture.Model.Profiles); // New unsaved drafts stay reachable in the editor list.
+        Assert.False(File.Exists(fixture.Path));
         Assert.Contains("Name", fixture.Model.Message);
         fixture.Model.Draft.Name = "Focus";
         await fixture.Model.SaveCommand.ExecuteAsync();
@@ -327,7 +746,7 @@ public sealed class DesktopViewModelTests
         fixture.Commit.Fail = true;
         fixture.Model.Draft!.Name = "Unsaved";
         await fixture.Model.SaveCommand.ExecuteAsync();
-        Assert.Equal("Focus", fixture.Model.Profiles[0].Name);
+        Assert.Equal("Unsaved", fixture.Model.Profiles[0].Name);
         Assert.Equal("Unsaved", fixture.Model.Draft.Name);
         Assert.True(fixture.Model.Draft.IsDirty);
         Assert.Equal("Focus", (await fixture.Store.LoadAsync()).Configuration!.Profiles[0].Name);
@@ -442,7 +861,8 @@ public sealed class DesktopViewModelTests
         Assert.False(fixture.Model.IsWorking);
         Assert.Empty(fixture.Model.Candidates);
         Assert.Contains("cancelled", fixture.Model.Message);
-        Assert.Empty(fixture.Model.Draft!.Rules);
+        if (navigate) Assert.Null(fixture.Model.Draft); // Confirmed tab departure discards the new draft.
+        else Assert.Empty(fixture.Model.Draft!.Rules);
         Assert.Empty(fixture.Rig.Calls);
     }
 
@@ -456,7 +876,7 @@ public sealed class DesktopViewModelTests
         await fixture.Model.SaveCommand.ExecuteAsync();
         fixture.Model.Draft!.Name = "Unsaved";
         fixture.Dialogs.ConfirmResult = false;
-        await fixture.Model.NewCommand.ExecuteAsync();
+        await fixture.Model.BackCommand.ExecuteAsync();
         await fixture.Model.ReloadCommand.ExecuteAsync();
         await fixture.Model.DeleteCommand.ExecuteAsync();
         Assert.Equal("Unsaved", fixture.Model.Draft.Name);
@@ -466,6 +886,92 @@ public sealed class DesktopViewModelTests
         await fixture.Model.ReloadCommand.ExecuteAsync();
         Assert.Equal("Saved", fixture.Model.Draft!.Name);
         Assert.False(fixture.Model.Draft.IsDirty);
+    }
+
+    [Theory]
+    [InlineData("startup")]
+    [InlineData("default")]
+    [InlineData("closing")]
+    public async Task ExitAndReloadProtectUnsavedSettingsWithoutAffectingProfileNavigation(string setting)
+    {
+        await using var fixture = new Fixture();
+        var profile = Profile.Create("Saved");
+        await fixture.Store.SaveAsync(Configuration.Empty with { Profiles = [profile] });
+        await fixture.Model.InitializeAsync();
+        if (setting == "startup") fixture.Model.StartupEnabled = true;
+        if (setting == "default") fixture.Model.DefaultProfileId = profile.Id;
+        if (setting == "closing") fixture.Model.SettingsVeto = false;
+        fixture.Dialogs.ConfirmResult = false;
+        Assert.True(fixture.Model.ConfirmDiscard()); // A profile-only switch keeps settings edits.
+        Assert.Null(fixture.Dialogs.LastConfirmation);
+        Assert.False(fixture.Model.ConfirmDiscardAll());
+        Assert.Contains("settings changes", fixture.Dialogs.LastConfirmation);
+        await fixture.Model.ReloadCommand.ExecuteAsync();
+        Assert.Equal(setting == "startup", fixture.Model.StartupEnabled);
+        Assert.Equal(setting == "default" ? profile.Id : (Guid?)null, fixture.Model.DefaultProfileId);
+        Assert.Equal(setting != "closing", fixture.Model.SettingsVeto);
+        fixture.Model.Draft!.Name = "Unsaved profile";
+        Assert.False(fixture.Model.ConfirmDiscardAll());
+        Assert.Contains("profile and settings changes", fixture.Dialogs.LastConfirmation);
+        fixture.Dialogs.ConfirmResult = true;
+        await fixture.Model.ReloadCommand.ExecuteAsync();
+        fixture.Dialogs.ConfirmResult = false;
+        Assert.True(fixture.Model.ConfirmDiscardAll()); // Reload discarded both drafts.
+        Assert.Equal("Saved", fixture.Model.Draft!.Name);
+        Assert.False(fixture.Model.StartupEnabled);
+        Assert.Null(fixture.Model.DefaultProfileId);
+        Assert.True(fixture.Model.SettingsVeto);
+        Assert.Equal(0, fixture.Startup.Writes);
+        Assert.Empty(fixture.Rig.Calls);
+    }
+
+    [Theory]
+    [InlineData("save")]
+    [InlineData("duplicate")]
+    [InlineData("delete")]
+    public async Task ProfileEditsRetainUnsavedSettingsWithoutPersistingThem(string operation)
+    {
+        await using var fixture = new Fixture();
+        var first = Profile.Create("First");
+        var second = Profile.Create("Second");
+        await fixture.Store.SaveAsync(Configuration.Empty with { Profiles = [first, second] });
+        await fixture.Model.InitializeAsync();
+        fixture.Model.DefaultProfileId = second.Id;
+        fixture.Model.StartupEnabled = true;
+        fixture.Model.SettingsVeto = false;
+        // Selection controls clear their two-way value when the item collection resets.
+        fixture.Model.Profiles.CollectionChanged += (_, e) =>
+        {
+            if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+                fixture.Model.DefaultProfileId = null;
+        };
+        if (operation == "save") await fixture.Model.SaveCommand.ExecuteAsync();
+        if (operation == "duplicate") await fixture.Model.DuplicateCommand.ExecuteAsync();
+        if (operation == "delete") await fixture.Model.DeleteCommand.ExecuteAsync();
+        Assert.Equal(second.Id, fixture.Model.DefaultProfileId);
+        Assert.True(fixture.Model.StartupEnabled);
+        Assert.False(fixture.Model.SettingsVeto);
+        Assert.Equal(Configuration.Empty.Settings, (await fixture.Store.LoadAsync()).Configuration!.Settings);
+        Assert.Equal(0, fixture.Startup.Writes);
+        Assert.Empty(fixture.Rig.Calls);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeletingUnsavedDefaultClearsItsSelectionOnlyAfterSuccessfulSave(bool failSave)
+    {
+        await using var fixture = new Fixture();
+        var profile = Profile.Create("Pending default");
+        await fixture.Store.SaveAsync(Configuration.Empty with { Profiles = [profile] });
+        await fixture.Model.InitializeAsync();
+        fixture.Model.DefaultProfileId = profile.Id;
+        fixture.Commit.Fail = failSave;
+        await fixture.Model.DeleteCommand.ExecuteAsync();
+        Assert.Equal(failSave ? profile.Id : (Guid?)null, fixture.Model.DefaultProfileId);
+        Assert.Equal(failSave ? 1 : 0, fixture.Model.Profiles.Count);
+        Assert.Null((await fixture.Store.LoadAsync()).Configuration!.Settings.DefaultProfileId);
+        Assert.Empty(fixture.Rig.Calls);
     }
 
     [Fact]
@@ -488,13 +994,24 @@ public sealed class DesktopViewModelTests
     {
         await using var fixture = new Fixture();
         await fixture.Model.InitializeAsync();
+        Assert.False(fixture.Model.HasUnsavedSettings);
+        var notices = new List<string>();
+        fixture.Model.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(fixture.Model.SettingsNotice)) notices.Add(fixture.Model.SettingsNotice);
+        };
         fixture.Model.SettingsVeto = false;
+        Assert.True(fixture.Model.HasUnsavedSettings);
+        Assert.StartsWith("Unsaved settings", notices.Last());
         Assert.True(fixture.Rig.Coordinator.DisableAutomaticClosing);
         fixture.Commit.Fail = true;
         await fixture.Model.SaveSettingsCommand.ExecuteAsync();
+        Assert.True(fixture.Model.HasUnsavedSettings);
         Assert.True(fixture.Rig.Coordinator.DisableAutomaticClosing);
         fixture.Commit.Fail = false;
         await fixture.Model.SaveSettingsCommand.ExecuteAsync();
+        Assert.False(fixture.Model.HasUnsavedSettings);
+        Assert.Equal("No unsaved settings changes.", notices.Last());
         Assert.False(fixture.Rig.Coordinator.DisableAutomaticClosing);
         fixture.Model.SettingsVeto = true;
         Assert.True(fixture.Rig.Coordinator.DisableAutomaticClosing);
@@ -543,13 +1060,14 @@ public sealed class DesktopViewModelTests
         public Catalog Catalog { get; } = new();
         public FakeHotkeyRegistration Hotkeys { get; } = new();
         public StartupRegistration Startup { get; } = new();
+        public DisplayCatalog Displays { get; } = new();
         public MainViewModel Model { get; }
         public Fixture()
         {
             Store = new(Path, Commit);
             Model = new(Store, Rig.Coordinator, Catalog,
                 _ => Task.FromResult(new PowerPlanListResult([], new(OperationOutcome.Succeeded, "Plans", "Test", "Read"))),
-                Dialogs, new ActivityLog(Root), Startup);
+                Dialogs, new ActivityLog(Root), Startup, Displays);
             Model.ConfigureHotkeys(Hotkeys);
         }
         public async ValueTask DisposeAsync()
@@ -558,6 +1076,17 @@ public sealed class DesktopViewModelTests
             if (Directory.Exists(Root)) Directory.Delete(Root, true);
         }
     }
+    private sealed class DisplayCatalog : IDisplayDiscovery
+    {
+        public bool Present { get; set; }
+        public bool Fail { get; set; }
+        public int Reads { get; private set; }
+        public TaskCompletionSource<DisplaySnapshot>? Pending { get; set; }
+        public DisplaySnapshot Snapshot => new(Present ? [new(TvPath, "Beyond TV")] : [], new(Fail ? OperationOutcome.Warning : OperationOutcome.Succeeded, "Read", "Fixture", "Read"));
+        public Task<DisplaySnapshot> ReadAsync(CancellationToken token)
+        { Reads++; return Pending?.Task ?? Task.FromResult(Snapshot); }
+    }
+
     private sealed class ToggleCommit : IAtomicFileCommit
     {
         public bool Fail { get; set; }
@@ -585,7 +1114,8 @@ public sealed class DesktopViewModelTests
     {
         public string? File { get; set; }
         public bool ConfirmResult { get; set; } = true;
-        public bool Confirm(string message, string title) => ConfirmResult;
+        public string? LastConfirmation { get; private set; }
+        public bool Confirm(string message, string title) { LastConfirmation = message; return ConfirmResult; }
         public string? PickExecutable() => File;
         public string? PickImport() => File;
         public string? PickExport() => File;

@@ -17,6 +17,7 @@ public partial class MainWindow : Window
     private bool closing, allowClose;
     private bool exitRequested, loaded;
     private bool sessionEnding;
+    private readonly System.Diagnostics.Stopwatch displayClock = System.Diagnostics.Stopwatch.StartNew();
     public Task SessionCleanup { get; private set; } = Task.CompletedTask;
     private TrayIcon? tray;
     private HwndSource? hotkeySource;
@@ -45,6 +46,8 @@ public partial class MainWindow : Window
             handled = true;
             model.HandleHotkey(wParam.ToInt32());
         }
+        if (message == 0x007E) model.NotifyDisplayConnectionsChanged(); // WM_DISPLAYCHANGE, including while hidden in the tray.
+        if (message == 0x0218) { model.ResetDisplayTrigger(); model.NotifyDisplayConnectionsChanged(); } // WM_POWERBROADCAST
         return 0;
     }
     public void OpenWindow()
@@ -82,6 +85,46 @@ public partial class MainWindow : Window
         }
     }
     private void OnExitClick(object sender, RoutedEventArgs e) => RequestExit();
+    private Point profileDragOrigin;
+    private Guid? draggedProfile;
+    private void OnProfileDragStart(object sender, MouseButtonEventArgs e)
+    {
+        profileDragOrigin = e.GetPosition(this);
+        draggedProfile = ProfileAt(sender, e.OriginalSource)?.Profile.Id;
+    }
+    private static ProfileRow? ProfileAt(object sender, object source) =>
+        sender is System.Windows.Controls.ListBox list && source is DependencyObject element &&
+        System.Windows.Controls.ItemsControl.ContainerFromElement(list, element) is System.Windows.Controls.ListBoxItem item
+            ? item.DataContext as ProfileRow : null;
+    private void OnProfileDragMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || draggedProfile is not { } id || !model.CanEdit) return;
+        var delta = e.GetPosition(this) - profileDragOrigin;
+        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        draggedProfile = null;
+        DragDrop.DoDragDrop((DependencyObject)sender, new DataObject("SetupSwitch.ProfileOrder", id), DragDropEffects.Move);
+    }
+    private async void OnProfileDrop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData("SetupSwitch.ProfileOrder") is not Guid source || ProfileAt(sender, e.OriginalSource) is not { } target) return;
+        e.Handled = true;
+        try { await model.MoveProfileAsync(source, target.Profile.Id); }
+        catch (Exception ex) { System.Diagnostics.Trace.WriteLine($"Profile reorder failed: {ex.GetType().Name}"); }
+    }
+    private void OnProfileSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.ListBox list || model is null || closing) return;
+        if (Equals(list.SelectedItem, model.SelectedProfile)) return;
+        // Selection is a request: let the model accept it or retain the unsaved draft
+        // before synchronizing the view. A two-way binding cannot express rejection.
+        model.SelectedProfile = list.SelectedItem as ProfileRow;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (closing) return;
+            if (!Equals(list.SelectedItem, model.SelectedProfile))
+                list.SetCurrentValue(System.Windows.Controls.Primitives.Selector.SelectedItemProperty, model.SelectedProfile);
+        }));
+    }
     private void OnPickerVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if ((bool)e.NewValue)
@@ -128,7 +171,7 @@ public partial class MainWindow : Window
     }
     private async void OnTick(object? sender, EventArgs e)
     {
-        try { await model.RefreshAsync(); }
+        try { await model.RefreshAsync(); if (!closing) await model.CheckDisplayConnectionAsync(displayClock.Elapsed); }
         catch (Exception ex) { timer.Stop(); if (!closing) MessageBox.Show(this, $"Status updates stopped ({ex.GetType().Name}). Exit and restart SetupSwitch.", "Status problem"); }
     }
     private async void OnClosing(object? sender, CancelEventArgs e)
@@ -137,7 +180,7 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (closing) return;
         if (!exitRequested && tray is not null) { Hide(); return; }
-        if (!model.ConfirmDiscard()) { exitRequested = false; OpenWindow(); return; }
+        if (!model.ConfirmDiscardAll()) { exitRequested = false; OpenWindow(); return; }
         closing = true; timer.Stop();
         try
         {

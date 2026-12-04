@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace SetupSwitch.Core;
 
 public sealed record LibraryEdit(Configuration Configuration, string? Notice = null);
@@ -29,10 +31,18 @@ public static class ProfileLibrary
         var updated = library with
         {
             Profiles = library.Profiles.Remove(source),
-            Settings = wasDefault ? library.Settings with { DefaultProfileId = null } : library.Settings
+            Settings = library.Settings with
+            {
+                DefaultProfileId = wasDefault ? null : library.Settings.DefaultProfileId,
+                DisplayRule = library.Settings.DisplayRule?.WithoutProfile(id),
+                AdditionalDisplayRules = library.Settings.AdditionalDisplayRules.Select(r => r.WithoutProfile(id)).OfType<DisplayActivationRule>().ToImmutableArray()
+            }
         };
         EnsureValid(updated);
-        return new(updated, wasDefault ? "Default profile removed; startup will no longer activate a profile." : null);
+        var notice = wasDefault ? "Default profile removed; startup will no longer activate a profile." : "Profile deleted.";
+        if (!DisplayRuleSet.Equivalent(library.Settings.GetDisplayRules(), updated.Settings.GetDisplayRules()))
+            notice += " Automatic display mappings referencing this profile were removed.";
+        return new(updated, notice);
     }
 
     internal static void EnsureValid(Configuration configuration)

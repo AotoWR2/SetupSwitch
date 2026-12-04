@@ -5,7 +5,7 @@
   <DataTemplate x:Key="ProfileItem">
    <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <TextBlock Text="{Binding Glyph}" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="{Binding Accent}" VerticalAlignment="Center"/>
-    <StackPanel Grid.Column="1"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+    <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
      <TextBlock Text="{Binding Summary}" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,4,0,0"/></StackPanel>
    </Grid>
   </DataTemplate>
@@ -17,7 +17,6 @@
     <StackPanel DockPanel.Dock="Top">
      <TextBlock Text="◈  SetupSwitch" FontSize="23" FontWeight="SemiBold" Margin="0,0,0,5"/>
      <TextBlock Text="MAKE ROOM FOR FOCUS" FontSize="10" Foreground="{StaticResource Muted}" Margin="2,0,0,36"/>
-     <Button Content="_Overview" Command="{Binding OverviewCommand}" Margin="0,0,0,10"/>
      <Button Content="_Profiles" Command="{Binding ProfilesCommand}" Margin="0,0,0,10"/>
      <Button Content="_Activity" Command="{Binding ActivityCommand}" Margin="0,0,0,10"/>
      <Button Content="_Settings" Command="{Binding SettingsCommand}" Margin="0,0,0,10"/>
@@ -36,11 +35,11 @@
   <Grid Grid.Column="1" Margin="28,24,28,20">
    <Grid.RowDefinitions><RowDefinition Height="76"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
    <DockPanel>
-    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Visibility="{Binding ShowProfileActions, Converter={StaticResource BoolVisibility}}">
      <Button Content="Activate selected" Command="{Binding ActivateCommand}" Style="{StaticResource Primary}" ToolTip="Apply the saved selected profile"/>
      <Button Content="_Deactivate" Command="{Binding DeactivateCommand}" Margin="0"/>
     </StackPanel>
-    <StackPanel><TextBlock Text="{Binding Page}" FontSize="28" FontWeight="SemiBold"/>
+    <StackPanel><TextBlock Text="{Binding PageTitle}" FontSize="28" FontWeight="SemiBold"/>
      <StackPanel Orientation="Horizontal"><TextBlock Text="{Binding ProfileCount}" Style="{StaticResource Hint}" FontSize="12" Margin="0,5,16,0"/>
       <TextBlock Text="{Binding Status}" Foreground="{StaticResource Accent}" FontSize="12" Margin="0,5,0,0"/></StackPanel>
     </StackPanel>
@@ -49,17 +48,28 @@
     <Grid>
      <Grid.Style><Style TargetType="Grid"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Page}" Value="Overview"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Grid.Style>
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="14" Padding="28" Margin="0,0,0,22">
+     <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,14">
       <StackPanel><TextBlock Text="YOUR SESSION" Foreground="{StaticResource Accent}" FontSize="11" FontWeight="SemiBold"/>
-       <TextBlock Text="{Binding ActiveName}" FontSize="30" FontWeight="SemiBold" Margin="0,12,0,8"/><TextBlock Text="{Binding Status}" FontSize="17"/>
+       <TextBlock Text="{Binding ActiveName}" FontSize="20" FontWeight="SemiBold" Margin="0,4,0,2"/><TextBlock Text="{Binding Status}" FontSize="12"/>
        <TextBlock Text="{Binding Pending}" Style="{StaticResource Hint}" Margin="0,10,0,0"/></StackPanel>
      </Border>
      <DockPanel Grid.Row="1" Margin="0,0,0,14">
-      <Button DockPanel.Dock="Right" Content="+  New profile" Command="{Binding NewCommand}" Margin="0"/>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+       <Button Content="Edit profile" Command="{Binding EditCommand}"/>
+       <Button Content="+  New profile" Command="{Binding NewCommand}" Margin="0"/>
+      </StackPanel>
       <StackPanel><TextBlock Text="Ready when you are" FontSize="20" FontWeight="SemiBold"/>
-       <TextBlock Text="Select a saved profile, then activate it when you're ready." Style="{StaticResource Hint}" Margin="0,5,12,0"/></StackPanel>
+       <TextBlock Text="Select a profile to activate or edit. Drag cards to save a new order." Style="{StaticResource Hint}" Margin="0,5,12,0"/></StackPanel>
      </DockPanel>
-     <ListBox Grid.Row="2" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}" IsEnabled="{Binding CanSelectProfile}" ItemTemplate="{StaticResource ProfileItem}" AutomationProperties.Name="Saved profiles"/>
+     <ListBox Grid.Row="2" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile, Mode=OneWay}" SelectionChanged="OnProfileSelectionChanged" IsEnabled="{Binding CanSelectProfile}" ItemTemplate="{StaticResource ProfileItem}" AutomationProperties.Name="Saved profiles"
+              AllowDrop="True" PreviewMouseLeftButtonDown="OnProfileDragStart" PreviewMouseMove="OnProfileDragMove" Drop="OnProfileDrop" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="{Binding DataContext.ProfileColumns, RelativeSource={RelativeSource AncestorType=ListBox}}"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+      <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+       <Setter Property="Margin" Value="4"/><Setter Property="Padding" Value="16"/><Setter Property="MinHeight" Value="82"/>
+       <Setter Property="Background" Value="#202938"/><Setter Property="BorderBrush" Value="#48566D"/>
+       <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#28354A"/></Trigger></Style.Triggers>
+      </Style></ListBox.ItemContainerStyle>
+     </ListBox>
      <Border Grid.Row="2" Background="{StaticResource Panel}" CornerRadius="12" Padding="32" Visibility="{Binding IsEmpty, Converter={StaticResource BoolVisibility}}">
       <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="440">
        <TextBlock Text="Your PC. Your profiles." FontSize="25" FontWeight="SemiBold" TextAlignment="Center"/>
@@ -71,8 +81,11 @@
     <Grid>
      <Grid.Style><Style TargetType="Grid"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Page}" Value="Profiles"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></Grid.Style>
      <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-     <DockPanel><Button DockPanel.Dock="Top" Content="+  New profile" Command="{Binding NewCommand}" Margin="0,0,0,14"/>
-      <ListBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}" IsEnabled="{Binding CanSelectProfile}" ItemTemplate="{StaticResource ProfileItem}" AutomationProperties.Name="Profile library"/>
+     <DockPanel><StackPanel DockPanel.Dock="Top">
+      <Button Content="← Back to profiles" Command="{Binding BackCommand}" Margin="0,0,0,8"/>
+      <Button Content="+ New profile" Command="{Binding NewCommand}" Margin="0,0,0,14"/>
+     </StackPanel>
+      <ListBox ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile, Mode=OneWay}" SelectionChanged="OnProfileSelectionChanged" IsEnabled="{Binding CanSelectProfile}" ItemTemplate="{StaticResource ProfileItem}" AutomationProperties.Name="Profile library"/>
      </DockPanel>
      <Border Grid.Column="2" Background="{StaticResource Panel}" CornerRadius="12" Padding="20">
       <Grid>
@@ -102,28 +115,38 @@
           <TextBlock Text="Closing also requires automatic closing to be enabled in Settings. Save dialogs and refused requests are left alone." Style="{StaticResource Hint}" FontSize="12"/>
           <TextBlock Text="Applications" FontSize="18" FontWeight="SemiBold" Margin="0,24,0,12"/>
           <WrapPanel><Button Content="Running…" Command="{Binding RunningCommand}" Padding="12,8"/><Button Content="Installed…" Command="{Binding InstalledCommand}" Padding="12,8"/>
-           <Button Content="Browse…" Command="{Binding BrowseCommand}" Padding="12,8"/><Button Content="+ Rule" Command="{Binding AddRuleCommand}" Padding="12,8"/></WrapPanel>
-          <DataGrid ItemsSource="{Binding Draft.Rules}" SelectedItem="{Binding SelectedRule}" Height="140" Margin="0,12,0,8" SelectionMode="Single" AutomationProperties.Name="Application rules">
-           <DataGrid.Columns><DataGridTextColumn Header="Executable" Binding="{Binding ExecutablePath}" Width="*"/><DataGridTextColumn Header="Action" Binding="{Binding Action}" Width="80"/>
-            <DataGridTextColumn Header="Priority" Binding="{Binding Priority, TargetNullValue=Unchanged}" Width="100"/></DataGrid.Columns>
+           <Button Content="Browse…" Command="{Binding BrowseCommand}" Padding="12,8"/><Button Content="+ Rule" Command="{Binding AddRuleCommand}" Padding="12,8"/>
+           <Button Content="Remove selected rule" Command="{Binding RemoveRuleCommand}" Padding="12,8"/></WrapPanel>
+          <DataGrid ItemsSource="{Binding Draft.Rules}" SelectedItem="{Binding SelectedRule, Mode=TwoWay}" Height="180" RowHeight="44" Margin="0,12,0,8" SelectionMode="Single" SelectionUnit="FullRow" AutomationProperties.Name="Application rules">
+           <DataGrid.Resources>
+            <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#344D7B"/>
+            <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#253651"/>
+            <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#F1F4FA"/>
+           </DataGrid.Resources>
+           <DataGrid.Columns><DataGridTextColumn Header="Executable" Binding="{Binding ExecutablePath}" Width="*"/>
+            <DataGridTemplateColumn Header="Action" Width="105"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+             <ComboBox ItemsSource="{Binding DataContext.Actions, RelativeSource={RelativeSource AncestorType=DataGrid}}" SelectedItem="{Binding Action, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="2" AutomationProperties.Name="Activation action"/>
+            </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Priority" Width="160"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+             <ComboBox ItemsSource="{Binding DataContext.Priorities, RelativeSource={RelativeSource AncestorType=DataGrid}}" DisplayMemberPath="Name" SelectedValuePath="Value" SelectedValue="{Binding Priority, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="2" AutomationProperties.Name="Process priority"/>
+            </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+            <DataGridTemplateColumn Header="Screen · Launch" Width="180"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+             <ComboBox ItemsSource="{Binding DataContext.ApplicationDisplays, RelativeSource={RelativeSource AncestorType=DataGrid}}" DisplayMemberPath="Name" SelectedValuePath="DevicePath" SelectedValue="{Binding TargetDisplayPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Margin="2" AutomationProperties.Name="Launch screen"/>
+            </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+           </DataGrid.Columns>
           </DataGrid>
-          <TextBlock Text="Select a rule to edit its exact executable path and actions." Style="{StaticResource Hint}" FontSize="12"/>
+          <TextBlock Text="Screen applies once to newly launched applications. Unchanged keeps the app's own placement. Existing, fullscreen or ambiguous windows may be skipped. Save profile to keep changes." Style="{StaticResource Hint}" FontSize="12"/>
           <StackPanel>
            <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Visible"/><Style.Triggers><DataTrigger Binding="{Binding SelectedRule}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
            <TextBlock Text="EXECUTABLE PATH" Style="{StaticResource Label}"/>
            <TextBox Text="{Binding SelectedRule.ExecutablePath, UpdateSourceTrigger=PropertyChanged}" MaxLength="1024" AutomationProperties.Name="Executable path"/>
-           <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-            <StackPanel><TextBlock Text="ON ACTIVATION" Style="{StaticResource Label}"/><ComboBox ItemsSource="{Binding Actions}" SelectedItem="{Binding SelectedRule.Action}" AutomationProperties.Name="Activation action"/></StackPanel>
-            <StackPanel Grid.Column="2"><TextBlock Text="PROCESS PRIORITY" Style="{StaticResource Label}"/><ComboBox ItemsSource="{Binding Priorities}" DisplayMemberPath="Name" SelectedItem="{Binding PrioritySelection}" AutomationProperties.Name="Process priority"/></StackPanel>
-           </Grid>
            <TextBlock Text="LAUNCH ARGUMENTS" Style="{StaticResource Label}"/><TextBox Text="{Binding SelectedRule.Arguments, UpdateSourceTrigger=PropertyChanged}" MaxLength="4096" AutomationProperties.Name="Launch arguments"/>
            <TextBlock Text="WORKING DIRECTORY · OPTIONAL" Style="{StaticResource Label}"/><TextBox Text="{Binding SelectedRule.WorkingDirectory, UpdateSourceTrigger=PropertyChanged}" MaxLength="1024" AutomationProperties.Name="Working directory"/>
-           <Button Content="Remove selected rule" Command="{Binding RemoveRuleCommand}" HorizontalAlignment="Left" Margin="0,12,0,0"/>
           </StackPanel>
          </StackPanel>
         </ScrollViewer>
         <WrapPanel Grid.Row="1" Margin="0,16,0,0"><Button Content="Save profile" Command="{Binding SaveCommand}" Style="{StaticResource Primary}"/>
-         <Button Content="Duplicate" Command="{Binding DuplicateCommand}"/><Button Content="Delete" Command="{Binding DeleteCommand}"/></WrapPanel>
+         <Button Content="Save all profiles" Command="{Binding SaveAllCommand}"/><Button Content="Duplicate" Command="{Binding DuplicateCommand}"/><Button Content="Delete" Command="{Binding DeleteCommand}"/></WrapPanel>
        </Grid>
       </Grid>
      </Border>
@@ -173,7 +196,41 @@
        <TextBlock Text="Startup is per user and begins in the tray. Choose a default profile, then Save settings. Normal interactive launches never activate automatically." Style="{StaticResource Hint}"/>
        <TextBlock Text="{Binding StartupStatus}" Style="{StaticResource Hint}" Margin="0,8,0,16"/>
        <TextBlock Text="{Binding HotkeyStatus}" Style="{StaticResource Hint}" Margin="0,0,0,16"/>
+       <TextBlock Text="Automatic display activation (optional)" FontSize="20" Margin="0,24,0,8"/>
+       <TextBlock Text="Add a row for each condition and monitor. Specific profiles take priority over Every other active profile, regardless of row order. No profile active is a separate condition." Style="{StaticResource Hint}"/>
+       <Button Content="Refresh connected displays" Command="{Binding RefreshDisplaysCommand}" HorizontalAlignment="Left" Margin="0,8,0,8"/>
+       <TextBlock Text="{Binding DisplayHistoryStatus}" Style="{StaticResource Hint}" Margin="0,8,0,8"/>
+       <DataGrid ItemsSource="{Binding DisplayMappings}" SelectedItem="{Binding SelectedDisplayMapping, Mode=TwoWay}"
+                 AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column"
+                 SelectionMode="Single" SelectionUnit="FullRow" Height="250" RowHeight="44" IsEnabled="{Binding CanEdit}"
+                 AutomationProperties.Name="Display profile mappings">
+        <DataGrid.Columns>
+         <DataGridTemplateColumn Header="Current active profile" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+          <ComboBox ItemsSource="{Binding DataContext.DisplaySources, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                    DisplayMemberPath="Name" SelectedValuePath="Key" SelectedValue="{Binding SourceKey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    AutomationProperties.Name="Source profile"/>
+         </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+         <DataGridTemplateColumn Header="Activate profile" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+          <ComboBox ItemsSource="{Binding DataContext.Profiles, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                    DisplayMemberPath="Name" SelectedValuePath="Profile.Id" SelectedValue="{Binding TargetProfileId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    AutomationProperties.Name="Target profile"/>
+         </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+         <DataGridTemplateColumn Header="If this monitor connects" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+          <ComboBox ItemsSource="{Binding DataContext.Displays, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                    DisplayMemberPath="Label" SelectedValuePath="DevicePath" SelectedValue="{Binding DevicePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    AutomationProperties.Name="Connecting monitor"/>
+         </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+        </DataGrid.Columns>
+       </DataGrid>
+       <StackPanel Orientation="Horizontal" Margin="0,8,0,8">
+        <Button Content="Add mapping" Command="{Binding AddDisplayMappingCommand}"/>
+        <Button Content="Remove selected mapping" Command="{Binding RemoveDisplayMappingCommand}"/>
+       </StackPanel>
+       <TextBlock Text="Save settings applies all rows. Remove all mappings to disable automation. Connections activate once after settling; startup, saving and disconnecting do not activate profiles. Conflicting simultaneous monitor requests are skipped." Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+       <TextBlock Text="The profile's launch, close, power and priority actions may run automatically. Closing still requires both existing permissions. This rule stays on this PC and is not included in exported profiles." Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+       <TextBlock Text="{Binding DisplayStatus}" Style="{StaticResource Hint}" Margin="0,8,0,8"/>
        <Button Content="Save settings" Command="{Binding SaveSettingsCommand}" Style="{StaticResource Primary}" HorizontalAlignment="Left"/>
+       <TextBlock Text="{Binding SettingsNotice}" Style="{StaticResource Hint}" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
        <TextBlock Text="Share profiles" FontSize="20" Margin="0,24,0,8"/>
        <TextBlock Text="Import reviews actions before saving copies. Export includes saved profiles, local paths and arguments; review the file before sharing." Style="{StaticResource Hint}"/>
        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
@@ -183,7 +240,7 @@
       </StackPanel></Border>
       <Border Background="{StaticResource Panel}" CornerRadius="12" Padding="24"><StackPanel>
        <TextBlock Text="Storage &amp; restoration" FontSize="21" FontWeight="SemiBold"/><TextBlock Text="{Binding DataPath}" Style="{StaticResource Hint}" Margin="0,12,0,10"/>
-       <TextBlock Text="Corrupt configuration is preserved. If recovery is required, close SetupSwitch, preserve the damaged file, and copy a reviewed valid .bak file to configuration.json. Reload after recovery." Style="{StaticResource Hint}"/>
+       <TextBlock Text="Corrupt configuration is preserved. Profiles loaded from a valid backup can be exported to a separate file above. To recover, close SetupSwitch, preserve the damaged file, and copy a reviewed valid .bak file to configuration.json. Then reopen SetupSwitch." Style="{StaticResource Hint}"/>
        <Button Content="Reload configuration" Command="{Binding ReloadCommand}" HorizontalAlignment="Left" Margin="0,16,0,20"/>
        <TextBlock Text="Normal exit attempts restoration. A crash, forced termination or power loss cannot guarantee it. Original process state is kept only in memory and is never replayed after restart." Style="{StaticResource Hint}"/>
        <TextBlock Text="While active, manual priority changes are left alone. Deactivation still restores the original captured priority. Unavailable targets and refused close requests are reported in Activity." Style="{StaticResource Hint}" Margin="0,12,0,0"/>

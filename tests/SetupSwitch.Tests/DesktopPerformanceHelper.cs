@@ -10,7 +10,7 @@ namespace SetupSwitch.Tests;
 // coordinator, monitor and native discovery, with all mutation boundaries disabled.
 internal static class DesktopPerformanceHelper
 {
-    public static void Run(string root)
+    public static void Run(string root, bool verifyEditor = false, bool preview = false, string? previewScreen = null, bool displayMonitoring = false)
     {
         root = Path.GetFullPath(root);
         Directory.CreateDirectory(root);
@@ -31,37 +31,63 @@ internal static class DesktopPerformanceHelper
             MainViewModel? model = null;
             SetupSwitch.App.MainWindow? window = null;
             var boundary = new ReadOnlyPlatform();
+            var displays = new CountedDisplays();
             try
             {
                 using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(8));
                 var store = new ConfigurationStore(Path.Combine(root, "configuration.json"));
                 var missingRoot = Path.Combine(root, "nonexistent-targets");
-                var profiles = Enumerable.Range(1, 20).Select(i => Profile.Create($"Measurement {i}"));
+                var profiles = Enumerable.Range(1, preview ? 6 : 20).Select(i => Profile.Create($"Measurement {i}"));
                 var library = Configuration.Empty with { Profiles = [.. profiles] };
                 library = library with { Profiles = library.Profiles.SetItem(0, library.Profiles[0] with
                 {
-                    Rules = [.. Enumerable.Range(0, 100).Select(i => new ApplicationRule(
+                    Rules = [.. Enumerable.Range(0, preview ? 2 : 100).Select(i => new ApplicationRule(
                         Path.Combine(missingRoot, $"target-{i}.exe"), ActivationAction.None, Priority: Core.ProcessPriority.BelowNormal))]
                 }) };
+                if (displayMonitoring)
+                {
+                    var rules = Enumerable.Range(0, 32).Select(i => new DisplayActivationRule(
+                        @"\\?\DISPLAY#PERFORMANCE-UNMATCHED-" + i, library.Profiles[0].Id)).ToArray();
+                    library = library with { Settings = library.Settings with { DisplayRule = rules[0], AdditionalDisplayRules = [.. rules.Skip(1)] } };
+                }
                 if (!(await store.SaveAsync(library, deadline.Token)).Saved) throw new IOException("Fixture could not be saved.");
                 var coordinator = new ProfileCoordinator(boundary, boundary, boundary);
                 model = new MainViewModel(store, coordinator, new WindowsApplicationDiscovery(new WindowsProcesses()),
                     _ => Task.FromResult(new PowerPlanListResult([], new(OperationOutcome.Succeeded, "Plans", "Fixture", "No plan mutation"))),
-                    new NoDialogs(), new ActivityLog(root));
-                window = new SetupSwitch.App.MainWindow(model) { ShowActivated = false, ShowInTaskbar = false };
+                    preview ? new DesktopDialogs() : new NoDialogs(), new ActivityLog(root), displays: displayMonitoring || preview ? displays : null);
+                window = new SetupSwitch.App.MainWindow(model) { ShowActivated = preview, ShowInTaskbar = preview };
+                if (!preview && !verifyEditor) window.Opacity = 0;
+                if (preview || verifyEditor)
+                {
+                    previewScreen ??= Environment.GetEnvironmentVariable("SETUPSWITCH_TEST_SCREEN");
+                    if (verifyEditor && previewScreen is null)
+                        previewScreen = System.Windows.Forms.Screen.PrimaryScreen?.DeviceName;
+                    var screen = System.Windows.Forms.Screen.AllScreens.SingleOrDefault(s => s.DeviceName == previewScreen)
+                        ?? throw new InvalidOperationException("Desktop preview requires an explicitly selected available monitor.");
+                    window.Title = "SetupSwitch — isolated desktop preview";
+                    window.WindowStartupLocation = System.Windows.WindowStartupLocation.Manual;
+                    window.Left = screen.WorkingArea.Left + 60;
+                    window.Top = screen.WorkingArea.Top + 60;
+                }
                 application.MainWindow = window;
                 window.Show();
                 // MainWindow's normal Loaded handler owns initialization. Do not initialize twice.
                 while (!model.CanEdit) await Task.Delay(50, deadline.Token);
-                window.Hide();
-                await model.ActivateSavedProfileAsync(library.Profiles[0].Id);
-                if (coordinator.Snapshot.ActiveProfile?.Rules.Length != 100 || boundary.MutationAttempts != 0)
+                if (verifyEditor) await DesktopEditorChecks.RunAsync(window, model);
+                if (!preview)
+                {
+                    window.Hide();
+                    await model.ActivateSavedProfileAsync(library.Profiles[0].Id);
+                }
+                if ((!preview && coordinator.Snapshot.ActiveProfile?.Rules.Length != 100) || boundary.MutationAttempts != 0)
                     throw new InvalidOperationException("Performance workload did not activate safely.");
                 await WriteAsync(root, "ready.json", new
                 {
                     ProcessId = Environment.ProcessId, Profiles = model.Profiles.Count,
-                    ActiveRules = coordinator.Snapshot.ActiveProfile.Rules.Length, Hidden = !window.IsVisible,
-                    Workload = "Real native discovery; 100 deliberately unmatched priority rules; mutation adapters reject all writes"
+                    ActiveRules = coordinator.Snapshot.ActiveProfile?.Rules.Length ?? 0, Hidden = !window.IsVisible,
+                    DisplayRules = library.Settings.GetDisplayRules().Length,
+                    Workload = preview ? "Inactive isolated desktop preview; mutation adapters reject all writes"
+                        : "Real native discovery; 100 deliberately unmatched priority rules; mutation adapters reject all writes"
                 });
                 while (!await Task.Run(() => File.Exists(Path.Combine(root, "stop")), deadline.Token))
                     await Task.Delay(500, deadline.Token);
@@ -69,6 +95,7 @@ internal static class DesktopPerformanceHelper
                 await WriteAsync(root, "finished.json", new
                 {
                     Scans = boundary.Scans, boundary.LastProcessCount, boundary.MutationAttempts,
+                    DisplayReads = displays.Reads, DisplayFailures = displays.Failures,
                     ActivityEntries = model.Activity.Count,
                     LogBytes = Directory.EnumerateFiles(root, "activity*.jsonl*").Sum(p => new FileInfo(p).Length),
                     CleanupIncomplete = coordinator.Snapshot.CleanupIncomplete
@@ -102,6 +129,20 @@ internal static class DesktopPerformanceHelper
         var path = Path.Combine(root, name);
         await File.WriteAllTextAsync(path + ".tmp", JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = true }));
         File.Move(path + ".tmp", path);
+    }
+
+    private sealed class CountedDisplays : IDisplayDiscovery
+    {
+        private readonly WindowsDisplayDiscovery native = new();
+        public int Reads { get; private set; }
+        public int Failures { get; private set; }
+        public async Task<DisplaySnapshot> ReadAsync(CancellationToken token)
+        {
+            var snapshot = await native.ReadAsync(token);
+            Reads++;
+            if (snapshot.Result.Outcome != OperationOutcome.Succeeded) Failures++;
+            return snapshot;
+        }
     }
 
     private sealed class NoDialogs : IDesktopDialogs

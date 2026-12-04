@@ -33,6 +33,7 @@ try {
         '{0}  {1}' -f (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash, $relative
     }
     $hashes | Set-Content -LiteralPath (Join-Path $outputPath 'SHA256SUMS.txt') -Encoding utf8
+    & (Join-Path $PSScriptRoot 'Test-Candidate.ps1') -PayloadPath $outputPath
     Write-Output "Local candidate prepared at $outputPath. Manual acceptance and clean-machine verification are still required."
 }
 finally { Pop-Location }

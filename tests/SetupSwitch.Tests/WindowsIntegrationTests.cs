@@ -31,6 +31,80 @@ public sealed class NativeHelperCollection { }
 public sealed class WindowsIntegrationTests
 {
     [WindowsIntegrationFact]
+    public async Task NativeLaunchPlacesDisposableWindowOnEachConnectedDisplay()
+    {
+        var snapshot = await new WindowsDisplayDiscovery().ReadAsync(default);
+        Assert.Equal(OperationOutcome.Succeeded, snapshot.Result.Outcome);
+        Assert.NotEmpty(snapshot.Displays);
+        var destinations = new HashSet<string>();
+        foreach (var display in snapshot.Displays)
+        {
+            await using var helper = await Helper.PrepareAsync();
+            var launcher = new WindowsApplicationLauncher(new WindowsProcesses(new FakeProcessAccess()));
+            var result = await launcher.LaunchAsync(new(helper.Executable, ActivationAction.Launch,
+                $"--setupswitch-test-helper \"{helper.Root}\" placement", helper.Root)
+                { TargetDisplayPath = display.DevicePath }, default);
+            // Attach even on a failed placement so finally still closes the launched fixture.
+            await helper.AttachAsync();
+            Assert.True(result.Outcome == OperationOutcome.Succeeded, result.Reason);
+            await File.WriteAllTextAsync(Path.Combine(helper.Root, "stop"), "");
+            await helper.Process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            using var placement = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(helper.Root, "placement.json")));
+            var bounds = placement.RootElement;
+            var screenName = bounds.GetProperty("Screen").GetString()!;
+            var screen = System.Windows.Forms.Screen.AllScreens.Single(s => s.DeviceName == screenName);
+            Assert.True(screen.WorkingArea.Contains(new System.Drawing.Rectangle(
+                bounds.GetProperty("X").GetInt32(), bounds.GetProperty("Y").GetInt32(),
+                bounds.GetProperty("Width").GetInt32(), bounds.GetProperty("Height").GetInt32())));
+            Assert.True(destinations.Add(screenName), "Distinct display identities must place windows on distinct screens.");
+        }
+    }
+
+    [WindowsIntegrationFact]
+    public async Task NativeCoordinatorSwitchReapplyDeactivateAndExitRestoreHelperPriority()
+    {
+        await using var helper = await Helper.StartAsync("no-window");
+        var processes = new WindowsProcesses(new SingleTargetAccess(helper.Process.Id));
+        var target = helper.Target;
+        var original = await processes.ReadPriorityAsync(target, default);
+        Assert.NotNull(original.Priority);
+        var calls = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var power = new FakeCoordinatorPower(calls);
+        await using var coordinator = new ProfileCoordinator(power, processes, new FakeCoordinatorLauncher(calls));
+        var first = Profile.Create("Native A") with
+        {
+            Rules = [new(helper.Executable, ActivationAction.None, Priority: ProcessPriority.BelowNormal)]
+        };
+        var second = Profile.Create("Native B") with
+        {
+            Rules = [new(helper.Executable, ActivationAction.None, Priority: ProcessPriority.Idle)]
+        };
+        try
+        {
+            foreach (var profile in new[] { first, second, second })
+            {
+                Assert.Equal(TransitionOutcome.Completed, (await coordinator.ActivateAsync(profile)).Outcome);
+                Assert.Equal(profile.Rules[0].Priority, (await processes.ReadPriorityAsync(target, default)).Priority);
+            }
+            await coordinator.DeactivateAsync();
+            Assert.Equal(original.Priority, (await processes.ReadPriorityAsync(target, default)).Priority);
+            Assert.Equal(0, coordinator.Snapshot.PendingPriorityRestorations);
+            await coordinator.ActivateAsync(first);
+            await coordinator.ExitAsync();
+            Assert.Equal(original.Priority, (await processes.ReadPriorityAsync(target, default)).Priority);
+            Assert.False(coordinator.Snapshot.CleanupIncomplete);
+            Assert.Empty(power.Writes);
+            Assert.DoesNotContain(calls, call => call.StartsWith("launch"));
+            Assert.False(helper.Process.HasExited);
+        }
+        finally
+        {
+            try { await coordinator.ExitAsync(); }
+            finally { await processes.SetPriorityAsync(target, original.Priority!.Value, default); }
+        }
+    }
+
+    [WindowsIntegrationFact]
     public async Task NativePowerPlansCanBeReadWithoutMutation()
     {
         var plans = new WindowsPowerPlans();
@@ -123,6 +197,24 @@ public sealed class WindowsIntegrationTests
     }
 
     [WindowsIntegrationFact]
+    public async Task NativeCloseLeavesModalSavePromptOpenWithoutConfirmingOrRetrying()
+    {
+        await using var helper = await Helper.StartAsync("save-dialog");
+        var processes = new WindowsProcesses(new SingleTargetAccess(helper.Process.Id));
+        var results = await new GracefulCloseStage(processes, new OperationClock())
+            .ExecuteAsync([helper.Executable], true, () => false, default)
+            .WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.False(helper.Process.HasExited);
+        Assert.True(File.Exists(Path.Combine(helper.Root, "dialog-open")));
+        Assert.False(File.Exists(Path.Combine(helper.Root, "dialog-closed")));
+        Assert.False(File.Exists(Path.Combine(helper.Root, "dialog-choice")));
+        Assert.Equal("1", await File.ReadAllTextAsync(Path.Combine(helper.Root, "close-count")));
+        var result = Assert.Single(results);
+        Assert.Equal(OperationOutcome.Warning, result.Outcome);
+        Assert.Contains("still running", result.Reason);
+    }
+
+    [WindowsIntegrationFact]
     public async Task NativeNoWindowCloseLeavesHelperAlive()
     {
         await using var helper = await Helper.StartAsync("no-window");
@@ -182,6 +274,20 @@ public sealed class WindowsIntegrationTests
         var installed = await discovery.InstalledAsync(default);
         Assert.All(installed.Applications.Where(a => a.ExecutablePath is not null),
             a => Assert.NotNull(ConfigurationValidator.NormalizeLocalPath(a.ExecutablePath, true)));
+    }
+
+    // Restrict both discovery and handle opening to the disposable test process.
+    private sealed class SingleTargetAccess(int targetPid) : IProcessAccess
+    {
+        private readonly NativeProcessAccess native = new();
+        public int CurrentPid => native.CurrentPid;
+        public int CurrentSessionId => native.CurrentSessionId;
+        public string CurrentUserSid => native.CurrentUserSid;
+        public IReadOnlyList<int> EnumerateProcessIds() => [targetPid];
+        public int ReadSessionId(int pid) => native.ReadSessionId(pid);
+        public IProcessHandle Open(int pid, bool forPriorityWrite) => pid == targetPid
+            ? native.Open(pid, forPriorityWrite)
+            : throw new InvalidOperationException("Test attempted to open an unrelated process.");
     }
 
     private sealed class ReadOnlyAccess : IProcessAccess

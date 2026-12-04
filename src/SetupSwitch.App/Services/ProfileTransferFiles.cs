@@ -40,6 +40,8 @@ internal static class ProfileTransferFiles
             {
                 token.ThrowIfCancellationRequested();
                 text.AppendLine($"\n  Executable: {rule.ExecutablePath}\n  Action: {rule.Action}\n  Priority: {rule.Priority?.ToString() ?? "Unchanged"}");
+                text.AppendLine($"  Launch screen: {rule.TargetDisplayPath ?? "Unchanged"}");
+                if (rule.TargetDisplayPath is not null) text.AppendLine("  Screen identity is machine-specific; verify the selection locally. Import does not move windows.");
                 text.AppendLine($"  Arguments: {rule.Arguments}\n  Working directory: {rule.WorkingDirectory ?? "Default"}");
                 var availability = await discovery.SelectFileAsync(rule.ExecutablePath, token);
                 token.ThrowIfCancellationRequested();

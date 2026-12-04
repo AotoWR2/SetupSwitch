@@ -14,7 +14,10 @@ public static class ConfigurationJson
         resolver.Modifiers.Add(type =>
         {
             if (type.Kind == JsonTypeInfoKind.Object)
-                foreach (var property in type.Properties) property.IsRequired = true;
+                foreach (var property in type.Properties)
+                    property.IsRequired = !(type.Type == typeof(Settings) && property.Name is "displayRule" or "additionalDisplayRules") &&
+                        !(type.Type == typeof(DisplayActivationRule) && property.Name is "useFallback" or "mappings" or "fallbackIncludesInactive" or "inactiveProfileId") &&
+                        !(type.Type == typeof(ApplicationRule) && property.Name == "targetDisplayPath");
         });
         var options = new JsonSerializerOptions
         {

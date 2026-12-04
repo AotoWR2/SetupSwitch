@@ -78,7 +78,27 @@ public sealed class ApplicationActionTests
         Assert.Equal(1, first.Calls.Count(c => c == "close"));
         Assert.Equal(1, second.Calls.Count(c => c == "close"));
         Assert.DoesNotContain("close", other.Calls);
-        Assert.Equal(2, results.Count(r => r.Reason.Contains("still running")));
+        var result = Assert.Single(results);
+        Assert.Contains("2 matching processes", result.Reason);
+        Assert.Contains("still running", result.Reason);
+    }
+
+    [Fact]
+    public async Task MultiProcessCloseGroupsIdenticalWarningsAndKeepsConfirmedExitSeparate()
+    {
+        var access = new FakeProcessAccess();
+        var first = access.Add();
+        first.OnClose = () => first.HasExited = true;
+        var second = access.Add(124);
+        var third = access.Add(125);
+        second.AcceptClose = third.AcceptClose = false;
+        var results = await new GracefulCloseStage(new WindowsProcesses(access), new FakeOperationClock())
+            .ExecuteAsync([first.Target.ExecutablePath], true, () => false, default);
+        Assert.Equal(2, results.Length);
+        Assert.Contains(results, r => r.Outcome == OperationOutcome.Succeeded && r.Reason == "Original process exited.");
+        Assert.Contains(results, r => r.Outcome == OperationOutcome.Warning && r.Reason.StartsWith("2 matching processes:"));
+        foreach (var handle in new[] { first, second, third })
+            Assert.Equal(1, handle.Calls.Count(c => c == "close"));
     }
 
     [Fact]

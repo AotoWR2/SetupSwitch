@@ -38,7 +38,7 @@ public partial class App : Application
         var coordinator = new ProfileCoordinator(power, processes, new WindowsApplicationLauncher(processes));
         var model = new MainViewModel(new(ConfigurationStore.DefaultPath), coordinator,
             new WindowsApplicationDiscovery(processes), power.EnumerateAsync, new DesktopDialogs(),
-            new(Path.GetDirectoryName(ConfigurationStore.DefaultPath)!), new WindowsStartupRegistration(Environment.ProcessPath));
+            new(Path.GetDirectoryName(ConfigurationStore.DefaultPath)!), new WindowsStartupRegistration(Environment.ProcessPath), new WindowsDisplayDiscovery());
         var startupLaunch = e.Args.Contains("--startup", StringComparer.Ordinal);
         var window = new MainWindow(model, startupLaunch);
         if (startupLaunch) { window.ShowActivated = false; window.ShowInTaskbar = false; window.WindowState = WindowState.Minimized; }

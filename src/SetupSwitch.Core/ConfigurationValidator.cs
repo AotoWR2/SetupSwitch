@@ -46,11 +46,42 @@ public static partial class ConfigurationValidator
                 var path = NormalizeLocalPath(rule.ExecutablePath, executable: true);
                 if (path is null || !paths.Add(path)) Error(at, "Invalid or duplicate executable path.");
                 if (!Enum.IsDefined(rule.Action) || (rule.Priority is { } p && !Enum.IsDefined(p))) Error(at, "Unknown action or priority.");
+                if (rule.TargetDisplayPath is { } display && (display.Length > 512 ||
+                    !display.StartsWith(@"\\?\DISPLAY#", StringComparison.OrdinalIgnoreCase) || display.Any(char.IsControl)))
+                    Error(at, "Invalid target display identity.");
                 if (rule.Arguments is null || rule.Arguments.Length > 4096 || rule.Arguments.Contains('\0')) Error(at, "Invalid arguments.");
                 if (rule.WorkingDirectory is not null && NormalizeLocalPath(rule.WorkingDirectory, false) is null) Error(at, "Invalid working directory.");
             }
         }
         if (config.Settings?.DefaultProfileId is { } id && !ids.Contains(id)) Error("settings.defaultProfileId", "Default profile must exist.");
+        if (config.Settings is { AdditionalDisplayRules.IsDefault: true })
+        { Error("settings.additionalDisplayRules", "Display rules must be an array."); return new(issues.ToImmutable()); }
+        var displayRules = config.Settings?.GetDisplayRules() ?? [];
+        if (displayRules.Length > 32) Error("settings.displayRules", "At most 32 display rules are allowed.");
+        var displayPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var display in displayRules)
+        {
+            if (display is null) { Error("settings.displayRules", "Null display rule."); continue; }
+            if (!displayPaths.Add(display.DevicePath)) Error("settings.displayRules", "Only one rule per display is allowed.");
+            if (!TextValid(display.DevicePath, 512, true) || !display.DevicePath.StartsWith(@"\\?\DISPLAY#", StringComparison.OrdinalIgnoreCase))
+                Error("settings.displayRule", "Select a Windows display identity.");
+            if (display.UseFallback && !ids.Contains(display.ProfileId)) Error("settings.displayRule", "Fallback profile must exist.");
+            if (display.InactiveProfileId is { } inactive && !ids.Contains(inactive)) Error("settings.displayRule", "Inactive-state target profile must exist.");
+            if (!display.UseFallback && display.ProfileId != Guid.Empty) Error("settings.displayRule", "Disabled fallback must not reference a profile.");
+            if (display.Mappings.IsDefault || display.Mappings.Length > 100)
+                Error("settings.displayRule", "At most 100 profile mappings are allowed.");
+            else
+            {
+                var sources = new HashSet<Guid>();
+                foreach (var mapping in display.Mappings)
+                {
+                    if (mapping is null || !ids.Contains(mapping.SourceProfileId) || !ids.Contains(mapping.TargetProfileId))
+                        Error("settings.displayRule", "Each mapping must reference existing source and target profiles.");
+                    else if (!sources.Add(mapping.SourceProfileId)) Error("settings.displayRule", "Only one mapping per source profile is allowed.");
+                }
+                if (!display.UseFallback && display.Mappings.IsEmpty && display.InactiveProfileId is null) Error("settings.displayRule", "Add a mapping or enable the fallback.");
+            }
+        }
         return new(issues.ToImmutable());
     }
 
